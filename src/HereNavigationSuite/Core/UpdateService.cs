@@ -18,11 +18,19 @@ namespace HereNavigationSuite.Core
 
     public static class UpdateService
     {
-        public const string CurrentVersion = "0.0.3";
+        public const string CurrentVersion = "0.0.4";
         public const string VersionJsonUrl =
             "https://github.com/Makarand9/HERE-Navigation-Suite/releases/latest/download/version.json";
 
-        private static readonly HttpClient Client = new HttpClient();
+        private static readonly HttpClient Client = CreateClient();
+
+        private static HttpClient CreateClient()
+        {
+            var c = new HttpClient();
+            c.Timeout = TimeSpan.FromSeconds(15);
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/" + CurrentVersion);
+            return c;
+        }
 
         public static async Task<UpdateCheckResult> CheckForUpdatesAsync()
         {
@@ -32,17 +40,17 @@ namespace HereNavigationSuite.Core
                 DiagLog.Info("UPDATER", "Fetching " + VersionJsonUrl);
                 string json = await Client.GetStringAsync(VersionJsonUrl);
                 JsonObject obj = JsonObject.Parse(json);
-                string latest = obj.GetNamedString("version", CurrentVersion);
-                string url = obj.GetNamedString("downloadUrl", "");
+                string latest = obj.GetNamedString("version", CurrentVersion).Trim().TrimStart('v', 'V');
+                string url = obj.GetNamedString("downloadUrl", "").Trim();
                 string notes = obj.GetNamedString("notes", "");
 
                 res.Success = true;
                 res.LatestVersion = latest;
                 res.DownloadUrl = url;
                 res.Notes = notes;
-                res.UpdateAvailable = (latest != CurrentVersion && !string.IsNullOrEmpty(url));
+                res.UpdateAvailable = (!string.Equals(latest, CurrentVersion, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(url));
                 res.Message = res.UpdateAvailable
-                    ? ("Update available: v" + latest)
+                    ? ("Update available: v" + latest + " — opening download in Edge...")
                     : ("You are on the latest version (v" + CurrentVersion + ").");
                 DiagLog.Info("UPDATER", res.Message);
             }

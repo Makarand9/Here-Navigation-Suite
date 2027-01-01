@@ -36,7 +36,7 @@ namespace HereNavigationSuite
             {
                 LiveTileService.ClearToLogo();
             }
-            DiagLog.Info("APP", "HERE Navigation Suite v0.0.3.0 launched.");
+            DiagLog.Info("APP", "HERE Navigation Suite v0.0.4.0 launched.");
 
             Frame rootFrame = Window.Current.Content as Frame;
             if (rootFrame == null)

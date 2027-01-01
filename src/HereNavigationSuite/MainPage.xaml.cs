@@ -22,6 +22,8 @@ namespace HereNavigationSuite
         private double _centerLat;
         private double _centerLon;
         private int _zoom;
+        private int _driveZoom = 16;
+        private FrameworkElement _pivotHeaderClipper;
         private string _mapStyle;
         private bool _gpsFollow = true;
         private bool _headingUp = false;
@@ -110,8 +112,38 @@ namespace HereNavigationSuite
             DiagLogText.Text = DiagLog.GetAllText();
         }
 
+        private void MainPivot_Loaded(object sender, RoutedEventArgs e)
+        {
+            _pivotHeaderClipper = FindChildByName(MainPivot, "HeaderClipper");
+            UpdatePivotHeaderVisibility();
+        }
+
+        private static FrameworkElement FindChildByName(DependencyObject parent, string name)
+        {
+            if (parent == null) return null;
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                var fe = child as FrameworkElement;
+                if (fe != null && fe.Name == name) return fe;
+                var nested = FindChildByName(child, name);
+                if (nested != null) return nested;
+            }
+            return null;
+        }
+
+        private void UpdatePivotHeaderVisibility()
+        {
+            if (_pivotHeaderClipper == null) return;
+            // Hide Pivot header completely on map (0) & drive+ (1) for 100% edge-to-edge WP8.1 fidelity
+            bool showHeader = (MainPivot.SelectedIndex >= 2);
+            _pivotHeaderClipper.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private async void MainPivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            UpdatePivotHeaderVisibility();
             if (!_uiReady || MainPivot == null) return;
             int idx = MainPivot.SelectedIndex;
             if (idx == 0)
@@ -307,22 +339,35 @@ namespace HereNavigationSuite
             targetCanvas.Children.Clear();
             if (_activeRoute == null || !_activeRoute.Success || _activeRoute.PolylinePoints.Count < 2) return;
 
-            var poly = new Polyline
-            {
-                Stroke = new SolidColorBrush(Color.FromArgb(230, 56, 181, 230)),
-                StrokeThickness = 6,
-                StrokeLineJoin = PenLineJoin.Round,
-                StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round
-            };
-
-            var pts = new PointCollection();
+            var outerPts = new PointCollection();
+            var innerPts = new PointCollection();
             foreach (double[] coord in _activeRoute.PolylinePoints)
             {
-                pts.Add(LatLonToViewport(coord[0], coord[1], w, h, cLat, cLon, z));
+                Point pt = LatLonToViewport(coord[0], coord[1], w, h, cLat, cLon, z);
+                outerPts.Add(pt);
+                innerPts.Add(pt);
             }
-            poly.Points = pts;
-            targetCanvas.Children.Add(poly);
+
+            var casing = new Polyline
+            {
+                Stroke = new SolidColorBrush(Color.FromArgb(255, 11, 44, 102)),
+                StrokeThickness = 11,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Points = outerPts
+            };
+            var core = new Polyline
+            {
+                Stroke = new SolidColorBrush(Color.FromArgb(255, 0, 122, 255)),
+                StrokeThickness = 6.5,
+                StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                Points = innerPts
+            };
+            targetCanvas.Children.Add(casing);
+            targetCanvas.Children.Add(core);
         }
 
         // ==================== SMOOTH PAN & PINCH GESTURES ====================
@@ -340,13 +385,44 @@ namespace HereNavigationSuite
 
             _panAccumX += e.Delta.Translation.X;
             _panAccumY += e.Delta.Translation.Y;
-            _pinchAccumScale *= e.Delta.Scale;
+            _pinchAccumScale = Math.Max(0.45, Math.Min(2.4, _pinchAccumScale * e.Delta.Scale));
 
+            double cx = MapViewportGrid.ActualWidth / 2.0;
+            double cy = MapViewportGrid.ActualHeight / 2.0;
+            MapTileTransform.CenterX = cx;
+            MapTileTransform.CenterY = cy;
+            MapTileTransform.ScaleX = _pinchAccumScale;
+            MapTileTransform.ScaleY = _pinchAccumScale;
             MapTileTransform.TranslateX = _panAccumX;
             MapTileTransform.TranslateY = _panAccumY;
+
+            MapRouteTransform.CenterX = cx;
+            MapRouteTransform.CenterY = cy;
+            MapRouteTransform.ScaleX = _pinchAccumScale;
+            MapRouteTransform.ScaleY = _pinchAccumScale;
             MapRouteTransform.TranslateX = _panAccumX;
             MapRouteTransform.TranslateY = _panAccumY;
-            UpdateMapOverlays();
+
+            UpdatePinPositionsOnly();
+        }
+
+        private void UpdatePinPositionsOnly()
+        {
+            double w = MapViewportGrid.ActualWidth;
+            double h = MapViewportGrid.ActualHeight;
+            if (w <= 10 || h <= 10) return;
+            if (GpsEngine.LastFix != null)
+            {
+                Point p = LatLonToViewport(GpsEngine.LastFix.Lat, GpsEngine.LastFix.Lon, w, h, _centerLat, _centerLon, _zoom);
+                Canvas.SetLeft(GpsPointerRoot, p.X - 22 + MapTileTransform.TranslateX);
+                Canvas.SetTop(GpsPointerRoot, p.Y - 22 + MapTileTransform.TranslateY);
+            }
+            if (_selectedPlace != null)
+            {
+                Point dp = LatLonToViewport(_selectedPlace.Lat, _selectedPlace.Lon, w, h, _centerLat, _centerLon, _zoom);
+                Canvas.SetLeft(DestPinRoot, dp.X - 14 + MapTileTransform.TranslateX);
+                Canvas.SetTop(DestPinRoot, dp.Y - 34 + MapTileTransform.TranslateY);
+            }
         }
 
         private async void MapViewport_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
@@ -363,6 +439,10 @@ namespace HereNavigationSuite
             _panAccumX = 0;
             _panAccumY = 0;
             _pinchAccumScale = 1.0;
+            MapTileTransform.ScaleX = 1.0;
+            MapTileTransform.ScaleY = 1.0;
+            MapRouteTransform.ScaleX = 1.0;
+            MapRouteTransform.ScaleY = 1.0;
 
             await RenderMapTilesSmoothAsync(zoomChanged);
         }
@@ -387,6 +467,7 @@ namespace HereNavigationSuite
 
         private async void ZoomIn_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            e.Handled = true;
             if (_zoom < 18)
             {
                 _zoom++;
@@ -396,6 +477,7 @@ namespace HereNavigationSuite
 
         private async void ZoomOut_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            e.Handled = true;
             if (_zoom > 3)
             {
                 _zoom--;
@@ -406,6 +488,7 @@ namespace HereNavigationSuite
         // ==================== FLOATING WP8.1 GPS, COMPASS & LAYERS ====================
         private async void GpsLocateFloatBtn_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            e.Handled = true;
             if (_gpsFollow)
             {
                 _headingUp = !_headingUp;
@@ -432,8 +515,12 @@ namespace HereNavigationSuite
 
         private void CompassFloatBtn_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            e.Handled = true;
             _headingUp = false;
+            MapTileTransform.Rotation = 0;
+            MapRouteTransform.Rotation = 0;
             UpdateGpsLockVisuals();
+            DiagLog.Info("MAP", "Compass snapped to True North.");
         }
 
         private void UpdateGpsLockVisuals()
@@ -454,6 +541,7 @@ namespace HereNavigationSuite
 
         private void LayersFloatBtn_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            e.Handled = true;
             UpdateStyleSelectionVisuals();
             UpdateProviderSelectionVisuals();
             RefreshQuotaAndRamUi();
@@ -516,7 +604,7 @@ namespace HereNavigationSuite
         {
             string p = AppSettings.MapProvider;
             var active = new SolidColorBrush(Color.FromArgb(255, 18, 65, 145));
-            var idle = new SolidColorBrush(Color.FromArgb(255, 30, 41, 59));
+            var idle = new SolidColorBrush(Colors.Transparent);
             if (BtnProviderOsm != null) BtnProviderOsm.Background = p == "OSM" ? active : idle;
             if (BtnProviderCarto != null) BtnProviderCarto.Background = p == "CARTO_EN" ? active : idle;
             if (BtnProviderTomTom != null) BtnProviderTomTom.Background = p == "TOMTOM" ? active : idle;
@@ -527,6 +615,16 @@ namespace HereNavigationSuite
         {
             if (!_uiReady || ChkStreetLabels == null) return;
             AppSettings.ShowStreetLabels = ChkStreetLabels.IsChecked == true;
+            await RenderMapTilesSmoothAsync(false);
+        }
+
+        private async void MapFeature_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady) return;
+            AppSettings.ShowTraffic = (RadFeatTraffic != null && RadFeatTraffic.IsChecked == true);
+            string mode = AppSettings.ShowTraffic ? "traffic" : ((RadFeatTransit != null && RadFeatTransit.IsChecked == true) ? "public transport" : "pedestrian");
+            DiagLog.Info("MAP", "Map feature layer set to: " + mode);
+            RefreshQuotaAndRamUi();
             await RenderMapTilesSmoothAsync(false);
         }
 
@@ -761,7 +859,7 @@ namespace HereNavigationSuite
 
             double dLat = GpsEngine.LastFix != null ? GpsEngine.LastFix.Lat : _centerLat;
             double dLon = GpsEngine.LastFix != null ? GpsEngine.LastFix.Lon : _centerLon;
-            int dz = Math.Max(14, Math.Min(17, _zoom));
+            int dz = _driveZoom;
 
             DriveTileCanvas.Children.Clear();
             double centerWx = LonToWorldX(dLon, dz);
@@ -810,10 +908,12 @@ namespace HereNavigationSuite
             bool isLandscape = DriveRootGrid.ActualWidth > DriveRootGrid.ActualHeight && DriveRootGrid.ActualWidth >= 480;
             if (isLandscape)
             {
-                DriveLeftCol.Width = new GridLength(148);
+                DriveLeftCol.Width = GridLength.Auto;
                 DriveLandscapeSidebar.Visibility = Visibility.Visible;
                 DrivePortraitTelemetry.Visibility = Visibility.Collapsed;
                 DriveArrowText.Visibility = Visibility.Collapsed;
+                DriveBannerArrowCol.Width = new GridLength(0);
+                DriveDistToTurnText.Visibility = Visibility.Collapsed;
                 DriveTopMenuBtn.Visibility = Visibility.Collapsed;
             }
             else
@@ -822,6 +922,8 @@ namespace HereNavigationSuite
                 DriveLandscapeSidebar.Visibility = Visibility.Collapsed;
                 DrivePortraitTelemetry.Visibility = Visibility.Visible;
                 DriveArrowText.Visibility = Visibility.Visible;
+                DriveBannerArrowCol.Width = new GridLength(42);
+                DriveDistToTurnText.Visibility = Visibility.Visible;
                 DriveTopMenuBtn.Visibility = Visibility.Visible;
             }
         }
@@ -844,10 +946,44 @@ namespace HereNavigationSuite
                 ? Visibility.Collapsed : Visibility.Visible;
         }
 
+        private void DriveMenuToggle_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+            DriveOptionsDrawer.Visibility = DriveOptionsDrawer.Visibility == Visibility.Visible
+                ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void BackToMap_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            MainPivot.SelectedIndex = 0;
+        }
+
         private void DriveToggle3D_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            e.Handled = true;
             AppSettings.Drive3DMode = !AppSettings.Drive3DMode;
             UpdateDrive3DVisuals();
+        }
+
+        private async void DriveZoomIn_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (_driveZoom < 18)
+            {
+                _driveZoom++;
+                await RenderDriveMapAsync();
+            }
+        }
+
+        private async void DriveZoomOut_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+            if (_driveZoom > 10)
+            {
+                _driveZoom--;
+                await RenderDriveMapAsync();
+            }
         }
 
         private void DriveSet2D_Click(object sender, RoutedEventArgs e)
@@ -906,7 +1042,7 @@ namespace HereNavigationSuite
             DriveEtaText.Text = mins + " min";
             DriveLandRemDistText.Text = kmStr;
             DriveLandEtaText.Text = mins + " min";
-            DriveCurrentStreetText.Text = "Via " + _activeRoute.ProviderUsed + " -> " + _selectedPlace.Title;
+            DriveCurrentStreetText.Text = _selectedPlace.Title;
 
             string firstInstr = _activeRoute.Steps.Count > 0 ? _activeRoute.Steps[0].Instruction : ("Proceed to " + _selectedPlace.Title);
             string firstDist = _activeRoute.Steps.Count > 0
@@ -919,6 +1055,7 @@ namespace HereNavigationSuite
             HudDistText.Text = firstDist;
             HudStreetText.Text = firstInstr;
 
+            BtnDriveDismissNav.Visibility = Visibility.Visible;
             LiveTileService.UpdateActiveNavigation("HERE Drive+", firstDist + " · " + firstInstr, kmStr + " · " + mins + " min");
             await RenderDriveMapAsync();
             await VoiceTtsService.SpeakAsync(VoicePlayer, firstInstr);
@@ -929,10 +1066,11 @@ namespace HereNavigationSuite
             _isNavigating = false;
             _activeRoute = null;
             DriveOptionsDrawer.Visibility = Visibility.Collapsed;
-            DriveDistToTurnText.Text = "Free-Drive 3D";
-            DriveLandDistText.Text = "Free-Drive";
-            DriveInstructionText.Text = "Navigation stopped";
-            DriveCurrentStreetText.Text = "GPS ready — Free-Drive mode";
+            BtnDriveDismissNav.Visibility = Visibility.Collapsed;
+            DriveDistToTurnText.Text = "Driving";
+            DriveLandDistText.Text = "Driving";
+            DriveInstructionText.Text = "Tap Search on map to set a destination";
+            DriveCurrentStreetText.Text = "Current road";
             DriveRemDistText.Text = "-- km";
             DriveEtaText.Text = "-- min";
             DriveLandRemDistText.Text = "-- km";
@@ -964,7 +1102,7 @@ namespace HereNavigationSuite
 
                 int speedLimit = 60;
                 bool overspeed = kmh > (speedLimit + AppSettings.SpeedLimitToleranceKmh);
-                var speedBg = new SolidColorBrush(overspeed ? Color.FromArgb(255, 184, 15, 10) : Color.FromArgb(255, 0, 0, 0));
+                var speedBg = new SolidColorBrush(overspeed ? Color.FromArgb(255, 200, 16, 16) : Color.FromArgb(255, 0, 0, 0));
                 DriveSpeedCell.Background = speedBg;
                 DriveLandSpeedCell.Background = speedBg;
 
