@@ -1,6 +1,7 @@
 name: Build W10M HERE Navigation Suite
 
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [ main ]
@@ -17,6 +18,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
