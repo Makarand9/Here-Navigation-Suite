@@ -54,6 +54,7 @@
                                 <CompositeTransform x:Name="MapTileTransform" />
                             </Canvas.RenderTransform>
                         </Canvas>
+                        <Border x:Name="MapNightTintOverlay" Background="#88081024" Visibility="Collapsed" IsHitTestVisible="False" />
 
                         <!-- Layer 3: Active route polyline ribbon -->
                         <Canvas x:Name="MapRouteCanvas" IsHitTestVisible="False">
@@ -205,8 +206,14 @@
                                             <ColumnDefinition Width="96" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <Border x:Name="TileStyleDay" Background="#EAE6DC" BorderBrush="#FFFFFF" BorderThickness="2" Height="74" Tapped="StyleDay_Tapped">
-                                                <TextBlock Text="day" Foreground="#124191" FontWeight="Bold" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            <Border x:Name="TileStyleDay" Background="#F2EFE9" BorderBrush="#38B5E6" BorderThickness="2" Height="74" Tapped="StyleDay_Tapped">
+                                                <Grid>
+                                                    <Line X1="6" Y1="58" X2="84" Y2="16" Stroke="#F59E0B" StrokeThickness="3" />
+                                                    <Line X1="10" Y1="24" X2="78" Y2="54" Stroke="#FFFFFF" StrokeThickness="4" />
+                                                    <Border Background="#CCFFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="6,2">
+                                                        <TextBlock Text="day" Foreground="#111111" FontWeight="Bold" FontSize="12" />
+                                                    </Border>
+                                                </Grid>
                                             </Border>
                                             <TextBlock Text="map" FontSize="12" Foreground="#FFFFFF" Margin="0,4,0,0" />
                                         </StackPanel>
@@ -233,14 +240,18 @@
 
                                     <TextBlock Text="MAP PROVIDER" FontSize="11" FontWeight="SemiBold" Foreground="#38B5E6" Margin="0,12,0,6" />
                                     <Grid Margin="0,0,0,10">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Grid.Column="0" Content="Carto EN" HorizontalAlignment="Stretch" Background="#124191" Foreground="#FFFFFF" Margin="0,0,4,0" Click="ProviderCarto_Click" />
-                                        <Button Grid.Column="1" Content="OSM" HorizontalAlignment="Stretch" Background="#1E293B" Foreground="#FFFFFF" Margin="2,0,2,0" Click="ProviderOsm_Click" />
-                                        <Button Grid.Column="2" Content="HERE v3" HorizontalAlignment="Stretch" Background="#1E293B" Foreground="#FFFFFF" Margin="4,0,0,0" Click="ProviderHere_Click" />
+                                        <Button x:Name="BtnProviderOsm" Grid.Row="0" Grid.Column="0" Content="OSM (Free)" HorizontalAlignment="Stretch" Background="#124191" Foreground="#FFFFFF" Margin="0,0,4,6" Click="ProviderOsm_Click" />
+                                        <Button x:Name="BtnProviderCarto" Grid.Row="0" Grid.Column="1" Content="Carto EN (Free)" HorizontalAlignment="Stretch" Background="#1E293B" Foreground="#FFFFFF" Margin="4,0,0,6" Click="ProviderCarto_Click" />
+                                        <Button x:Name="BtnProviderTomTom" Grid.Row="1" Grid.Column="0" Content="TomTom" HorizontalAlignment="Stretch" Background="#1E293B" Foreground="#FFFFFF" Margin="0,0,4,0" Click="ProviderTomTom_Click" />
+                                        <Button x:Name="BtnProviderHere" Grid.Row="1" Grid.Column="1" Content="HERE v3" HorizontalAlignment="Stretch" Background="#1E293B" Foreground="#FFFFFF" Margin="4,0,0,0" Click="ProviderHere_Click" />
                                     </Grid>
                                     <TextBlock x:Name="ActiveMapMetaText" Text="Z13 | CARTO_EN" FontSize="11" Foreground="#AAAAAA" />
                                 </StackPanel>
@@ -311,7 +322,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- LANDSCAPE LEFT SIDEBAR (Matches yellow Lumia screenshot on PDF Page 6 left!) -->
-                    <Grid x:Name="DriveLandscapeSidebar" Grid.Column="0" Grid.RowSpan="4" Background="#000000" Visibility="Collapsed">
+                    <Grid x:Name="DriveLandscapeSidebar" Grid.Column="0" Grid.RowSpan="4" Canvas.ZIndex="20" Background="#000000" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -345,7 +356,7 @@
                     </Grid>
 
                     <!-- PORTRAIT TOP MANEUVER BANNER (also acts as slim street header in Landscape!) -->
-                    <Border x:Name="DriveTopBanner" Grid.Column="1" Grid.Row="0" Background="#124191" Padding="12,8">
+                    <Border x:Name="DriveTopBanner" Grid.Column="1" Grid.Row="0" Canvas.ZIndex="20" Background="#124191" Padding="12,8">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="44" />
@@ -370,6 +381,7 @@
                             <Canvas x:Name="DriveTileCanvas" IsHitTestVisible="False" />
                             <Canvas x:Name="DriveRouteCanvas" IsHitTestVisible="False" />
                         </Grid>
+                        <Border x:Name="DriveNightTintOverlay" Background="#88081024" Visibility="Collapsed" IsHitTestVisible="False" />
 
                         <!-- Crisp Green WP8.1 HERE Drive+ Vehicle Chevron (matches PDF Page 6) -->
                         <Polygon Points="18,0 34,34 18,26 2,34"
@@ -434,12 +446,12 @@
                     </Grid>
 
                     <!-- Crisp High-Contrast White Current Street Strip (matches PDF Page 6 "A302 / Bridge Street" & "A4 / Bath Road") -->
-                    <Border Grid.Column="1" Grid.Row="2" Background="#F5FFFFFF" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="10,4">
+                    <Border Grid.Column="1" Grid.Row="2" Canvas.ZIndex="20" Background="#F5FFFFFF" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="10,4">
                         <TextBlock x:Name="DriveCurrentStreetText" Text="Free-Drive 3D" FontSize="13" FontWeight="SemiBold" Foreground="#111111" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     </Border>
 
                     <!-- PORTRAIT BOTTOM #000000 3-COLUMN TELEMETRY STRIP (hidden in Landscape when left sidebar is active!) -->
-                    <Grid x:Name="DrivePortraitTelemetry" Grid.Column="1" Grid.Row="3" Background="#000000" Height="62">
+                    <Grid x:Name="DrivePortraitTelemetry" Grid.Column="1" Grid.Row="3" Canvas.ZIndex="20" Background="#000000" Height="62">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />

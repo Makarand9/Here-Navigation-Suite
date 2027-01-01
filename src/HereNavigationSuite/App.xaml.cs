@@ -32,8 +32,11 @@ namespace HereNavigationSuite
         protected override void OnLaunched(LaunchActivatedEventArgs e)
         {
             MemoryAndBatteryGuard.Initialize();
-            LiveTileService.ClearToLogo();
-            DiagLog.Info("APP", "HERE Navigation Suite v0.0.2.0 launched.");
+            if (!LiveTileService.IsNavigatingActive)
+            {
+                LiveTileService.ClearToLogo();
+            }
+            DiagLog.Info("APP", "HERE Navigation Suite v0.0.3.0 launched.");
 
             Frame rootFrame = Window.Current.Content as Frame;
             if (rootFrame == null)
@@ -54,8 +57,15 @@ namespace HereNavigationSuite
             var deferral = e.SuspendingOperation.GetDeferral();
             try
             {
-                DiagLog.Info("APP", "Suspending cleanly — returning Start Tile to Modern 1 logo.");
-                LiveTileService.ClearToLogo();
+                if (!LiveTileService.IsNavigatingActive)
+                {
+                    DiagLog.Info("APP", "Suspending idle — keeping Modern 1 logo on Start Tile.");
+                    LiveTileService.ClearToLogo();
+                }
+                else
+                {
+                    DiagLog.Info("APP", "Suspending during active navigation — keeping Live Tile active.");
+                }
             }
             catch { }
             finally

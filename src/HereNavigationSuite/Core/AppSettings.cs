@@ -22,15 +22,7 @@ namespace HereNavigationSuite.Core
         public static string HereApiKey
         {
             get { return GetString("HereApiKey", ""); }
-            set
-            {
-                string trimmed = (value ?? "").Trim();
-                Local.Values["HereApiKey"] = trimmed;
-                if (!string.IsNullOrEmpty(trimmed) && MapProvider == "CARTO_EN")
-                {
-                    MapProvider = "HERE_V3";
-                }
-            }
+            set { Local.Values["HereApiKey"] = (value ?? "").Trim(); }
         }
 
         public static string TomTomApiKey
@@ -40,25 +32,20 @@ namespace HereNavigationSuite.Core
         }
 
         /// <summary>
-        /// Defaults to CARTO_EN (zero-key English map) until a HERE API key is saved,
-        /// eliminating 404 blank screens on first launch.
+        /// Defaults to OSM (proven zero-key working on W10M) so first launch never shows a blank screen.
+        /// Never silently switches provider when changing day/satellite/night map layers.
         /// </summary>
         public static string MapProvider
         {
             get
             {
                 string saved = GetString("MapProvider", "");
-                if (string.IsNullOrEmpty(saved))
-                {
-                    return string.IsNullOrEmpty(HereApiKey) ? "CARTO_EN" : "HERE_V3";
-                }
-                if (saved == "HERE_V3" && string.IsNullOrEmpty(HereApiKey))
-                {
-                    return "CARTO_EN";
-                }
+                if (string.IsNullOrEmpty(saved)) return "OSM";
+                if (saved == "HERE_V3" && string.IsNullOrEmpty(HereApiKey)) return "OSM";
+                if (saved == "TOMTOM" && string.IsNullOrEmpty(TomTomApiKey)) return "OSM";
                 return saved;
             }
-            set { Local.Values["MapProvider"] = value ?? "CARTO_EN"; }
+            set { Local.Values["MapProvider"] = value ?? "OSM"; }
         }
 
         public static string MapStyle

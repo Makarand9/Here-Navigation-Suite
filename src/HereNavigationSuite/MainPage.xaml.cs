@@ -53,6 +53,7 @@ namespace HereNavigationSuite
             LoadCollections();
             RefreshDiagLogText();
             UpdateStyleSelectionVisuals();
+            UpdateProviderSelectionVisuals();
             UpdateDrive3DVisuals();
 
             _uiReady = true;
@@ -170,6 +171,10 @@ namespace HereNavigationSuite
         // ==================== ZERO-FLICKER DUAL-LAYER MAP ENGINE ====================
         private async Task RenderMapTilesSmoothAsync(bool preserveBackdrop)
         {
+            if (MapViewportGrid.ActualWidth > 1 && MapViewportGrid.ActualHeight > 1)
+            {
+                MapViewportGrid.Clip = new RectangleGeometry { Rect = new Rect(0, 0, MapViewportGrid.ActualWidth, MapViewportGrid.ActualHeight) };
+            }
             double w = MapViewportGrid.ActualWidth > 40 ? MapViewportGrid.ActualWidth : 480;
             double h = MapViewportGrid.ActualHeight > 40 ? MapViewportGrid.ActualHeight : 480;
 
@@ -373,6 +378,10 @@ namespace HereNavigationSuite
 
         private async void MapViewport_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            if (e.NewSize.Width > 1 && e.NewSize.Height > 1)
+            {
+                MapViewportGrid.Clip = new RectangleGeometry { Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+            }
             await RenderMapTilesSmoothAsync(false);
         }
 
@@ -445,6 +454,9 @@ namespace HereNavigationSuite
 
         private void LayersFloatBtn_Tapped(object sender, TappedRoutedEventArgs e)
         {
+            UpdateStyleSelectionVisuals();
+            UpdateProviderSelectionVisuals();
+            RefreshQuotaAndRamUi();
             MapOptionsOverlay.Visibility = MapOptionsOverlay.Visibility == Visibility.Visible
                 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -488,6 +500,27 @@ namespace HereNavigationSuite
             TileStyleDay.BorderBrush = _mapStyle == "day" ? active : idle;
             TileStyleSatellite.BorderBrush = _mapStyle == "satellite" ? active : idle;
             TileStyleNight.BorderBrush = _mapStyle == "night" ? active : idle;
+
+            bool useOsmNightTint = (_mapStyle == "night" && AppSettings.MapProvider == "OSM");
+            if (MapNightTintOverlay != null)
+            {
+                MapNightTintOverlay.Visibility = useOsmNightTint ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (DriveNightTintOverlay != null)
+            {
+                DriveNightTintOverlay.Visibility = useOsmNightTint ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private void UpdateProviderSelectionVisuals()
+        {
+            string p = AppSettings.MapProvider;
+            var active = new SolidColorBrush(Color.FromArgb(255, 18, 65, 145));
+            var idle = new SolidColorBrush(Color.FromArgb(255, 30, 41, 59));
+            if (BtnProviderOsm != null) BtnProviderOsm.Background = p == "OSM" ? active : idle;
+            if (BtnProviderCarto != null) BtnProviderCarto.Background = p == "CARTO_EN" ? active : idle;
+            if (BtnProviderTomTom != null) BtnProviderTomTom.Background = p == "TOMTOM" ? active : idle;
+            if (BtnProviderHere != null) BtnProviderHere.Background = p == "HERE_V3" ? active : idle;
         }
 
         private async void StreetLabels_Changed(object sender, RoutedEventArgs e)
@@ -500,6 +533,10 @@ namespace HereNavigationSuite
         private async void ProviderCarto_Click(object sender, RoutedEventArgs e)
         {
             AppSettings.MapProvider = "CARTO_EN";
+            TileCacheService.ResetProviderFailures();
+            UpdateProviderSelectionVisuals();
+            UpdateStyleSelectionVisuals();
+            RefreshQuotaAndRamUi();
             DiagLog.Info("PROVIDER", "Switched map provider to CARTO_EN (Zero-key English)");
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
             await RenderMapTilesSmoothAsync(false);
@@ -508,7 +545,29 @@ namespace HereNavigationSuite
         private async void ProviderOsm_Click(object sender, RoutedEventArgs e)
         {
             AppSettings.MapProvider = "OSM";
+            TileCacheService.ResetProviderFailures();
+            UpdateProviderSelectionVisuals();
+            UpdateStyleSelectionVisuals();
+            RefreshQuotaAndRamUi();
             DiagLog.Info("PROVIDER", "Switched map provider to OSM");
+            MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            await RenderMapTilesSmoothAsync(false);
+        }
+
+        private async void ProviderTomTom_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+            {
+                DiagLog.Warn("PROVIDER", "Enter your TomTom API Key in settings first.");
+                ActiveMapMetaText.Text = "Add TomTom API Key in settings first";
+                return;
+            }
+            AppSettings.MapProvider = "TOMTOM";
+            TileCacheService.ResetProviderFailures();
+            UpdateProviderSelectionVisuals();
+            UpdateStyleSelectionVisuals();
+            RefreshQuotaAndRamUi();
+            DiagLog.Info("PROVIDER", "Switched map provider to TOMTOM");
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
             await RenderMapTilesSmoothAsync(false);
         }
@@ -518,11 +577,14 @@ namespace HereNavigationSuite
             if (string.IsNullOrWhiteSpace(AppSettings.HereApiKey))
             {
                 DiagLog.Warn("PROVIDER", "Enter your HERE API Key in settings first.");
-                MapOptionsOverlay.Visibility = Visibility.Collapsed;
-                MainPivot.SelectedIndex = 3;
+                ActiveMapMetaText.Text = "Add HERE API Key in settings first";
                 return;
             }
             AppSettings.MapProvider = "HERE_V3";
+            TileCacheService.ResetProviderFailures();
+            UpdateProviderSelectionVisuals();
+            UpdateStyleSelectionVisuals();
+            RefreshQuotaAndRamUi();
             DiagLog.Info("PROVIDER", "Switched map provider to HERE_V3");
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
             await RenderMapTilesSmoothAsync(false);
@@ -690,6 +752,10 @@ namespace HereNavigationSuite
         // ==================== FULL-BLEED 3D HERE DRIVE+ ====================
         private async Task RenderDriveMapAsync()
         {
+            if (DriveMapViewport.ActualWidth > 1 && DriveMapViewport.ActualHeight > 1)
+            {
+                DriveMapViewport.Clip = new RectangleGeometry { Rect = new Rect(0, 0, DriveMapViewport.ActualWidth, DriveMapViewport.ActualHeight) };
+            }
             double w = DriveMapViewport.ActualWidth > 40 ? DriveMapViewport.ActualWidth : 480;
             double h = DriveMapViewport.ActualHeight > 40 ? DriveMapViewport.ActualHeight : 360;
 
@@ -762,6 +828,10 @@ namespace HereNavigationSuite
 
         private async void DriveMapViewport_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            if (e.NewSize.Width > 1 && e.NewSize.Height > 1)
+            {
+                DriveMapViewport.Clip = new RectangleGeometry { Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height) };
+            }
             if (MainPivot.SelectedIndex == 1)
             {
                 await RenderDriveMapAsync();
@@ -992,7 +1062,10 @@ namespace HereNavigationSuite
             AppSettings.TomTomApiKey = TomTomKeyBox.Text;
             AppSettings.PreferredLanguage = LangCodeBox.Text;
             TileCacheService.ClearMemoryCache();
+            TileCacheService.ResetProviderFailures();
             RefreshQuotaAndRamUi();
+            UpdateProviderSelectionVisuals();
+            UpdateStyleSelectionVisuals();
             DiagLog.Info("SETTINGS", "Saved keys & language (" + AppSettings.PreferredLanguage + "). Provider: " + AppSettings.MapProvider);
             await RenderMapTilesSmoothAsync(false);
         }

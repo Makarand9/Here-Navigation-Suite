@@ -6,12 +6,15 @@ namespace HereNavigationSuite.Core
 {
     public static class LiveTileService
     {
+        public static bool IsNavigatingActive { get; private set; }
+
         /// <summary>
         /// Clears any temporary live tile text so the pinned Start Tile returns
-        /// cleanly to the Modern 1 (Cyan Pointer Accent) logo tile.
+        /// cleanly to the Modern 1 (Cyan Pointer Accent) logo tile when idle.
         /// </summary>
         public static void ClearToLogo()
         {
+            IsNavigatingActive = false;
             try
             {
                 TileUpdateManager.CreateTileUpdaterForApplication().Clear();
@@ -25,41 +28,72 @@ namespace HereNavigationSuite.Core
         }
 
         /// <summary>
-        /// Updates the Start Tile and Lock Screen ONLY during active navigation or commute alerts.
+        /// Updates the Start Tile during active navigation with a 2-frame cycling tile
+        /// (Frame 1: live turn + distance + ETA; Frame 2: Modern 1 logo + module title).
+        /// Preserved while app is suspended during active navigation.
         /// </summary>
         public static void UpdateActiveNavigation(string moduleTitle, string primaryLine, string secondaryLine)
         {
+            IsNavigatingActive = true;
             try
             {
                 string safeModule = EscapeXml(moduleTitle);
                 string safePrimary = EscapeXml(primaryLine);
                 string safeSecondary = EscapeXml(secondaryLine);
 
-                string xml =
+                string navXml =
                     "<tile>" +
-                    "<visual branding=\"name\" displayName=\"" + safeModule + "\">" +
-                    "<binding template=\"TileMedium\">" +
-                    "<text hint-style=\"caption\" hint-wrap=\"true\">" + safePrimary + "</text>" +
-                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
+                    "<visual branding="name" displayName="" + safeModule + "">" +
+                    "<binding template="TileMedium">" +
+                    "<text hint-style="caption" hint-wrap="true">" + safePrimary + "</text>" +
+                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
                     "</binding>" +
-                    "<binding template=\"TileWide\">" +
-                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
-                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
+                    "<binding template="TileWide">" +
+                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
+                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
                     "</binding>" +
-                    "<binding template=\"TileLarge\">" +
-                    "<text hint-style=\"title\" hint-wrap=\"true\">" + safeModule + "</text>" +
-                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
-                    "<text hint-style=\"bodySubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
+                    "<binding template="TileLarge">" +
+                    "<text hint-style="title" hint-wrap="true">" + safeModule + "</text>" +
+                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
+                    "<text hint-style="bodySubtle" hint-wrap="true">" + safeSecondary + "</text>" +
                     "</binding>" +
                     "</visual>" +
                     "</tile>";
 
-                var doc = new XmlDocument();
-                doc.LoadXml(xml);
+                string logoPeekXml =
+                    "<tile>" +
+                    "<visual branding="name" displayName="" + safeModule + "">" +
+                    "<binding template="TileMedium">" +
+                    "<image src="ms-appx:///Assets/Square150x150Logo.png" placement="peek" />" +
+                    "<text hint-style="caption" hint-wrap="true">" + safePrimary + "</text>" +
+                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "</binding>" +
+                    "<binding template="TileWide">" +
+                    "<image src="ms-appx:///Assets/Wide310x150Logo.png" placement="peek" />" +
+                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
+                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "</binding>" +
+                    "<binding template="TileLarge">" +
+                    "<image src="ms-appx:///Assets/Square310x310Logo.png" placement="peek" />" +
+                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
+                    "<text hint-style="bodySubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "</binding>" +
+                    "</visual>" +
+                    "</tile>";
+
                 var updater = TileUpdateManager.CreateTileUpdaterForApplication();
-                updater.EnableNotificationQueue(false);
-                updater.Update(new TileNotification(doc));
-                DiagLog.Info("TILE", "Updated active navigation tile -> " + moduleTitle + " | " + primaryLine);
+                updater.Clear();
+                updater.EnableNotificationQueue(true);
+
+                var doc1 = new XmlDocument();
+                doc1.LoadXml(navXml);
+                updater.Update(new TileNotification(doc1) { Tag = "nav_turn" });
+
+                var doc2 = new XmlDocument();
+                doc2.LoadXml(logoPeekXml);
+                updater.Update(new TileNotification(doc2) { Tag = "nav_peek" });
+
+                DiagLog.Info("TILE", "Updated active cycling live tile -> " + moduleTitle + " | " + primaryLine);
             }
             catch (Exception ex)
             {
@@ -73,7 +107,7 @@ namespace HereNavigationSuite.Core
             return s.Replace("&", "&amp;")
                     .Replace("<", "&lt;")
                     .Replace(">", "&gt;")
-                    .Replace("\"", "&quot;")
+                    .Replace(""", "&quot;")
                     .Replace("'", "&apos;");
         }
     }
