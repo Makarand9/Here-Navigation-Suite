@@ -142,18 +142,21 @@ namespace HereNavigationSuite
             if (MapOptionsOverlay.Visibility == Visibility.Visible)
             {
                 MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
                 e.Handled = true;
                 return;
             }
             if (SearchOverlay.Visibility == Visibility.Visible)
             {
                 SearchOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
                 e.Handled = true;
                 return;
             }
             if (CollectionsOverlay.Visibility == Visibility.Visible)
             {
                 CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
                 e.Handled = true;
                 return;
             }
@@ -184,8 +187,11 @@ namespace HereNavigationSuite
             _activeView = view;
             MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
             SearchOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
             CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
             DriveOptionsDrawer.Visibility = Visibility.Collapsed;
 
             MapViewRoot.Visibility = view == "map" ? Visibility.Visible : Visibility.Collapsed;
@@ -340,12 +346,14 @@ namespace HereNavigationSuite
         {
             MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
             UpdateStyleTileSelectionVisuals();
+            MapChromeLayer.Visibility = Visibility.Collapsed;
             MapOptionsOverlay.Visibility = Visibility.Visible;
         }
 
         private void CloseMapOptionsBtn_Click(object sender, RoutedEventArgs e)
         {
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
         }
 
         private async void StyleMapBtn_Click(object sender, RoutedEventArgs e)
@@ -1344,7 +1352,10 @@ namespace HereNavigationSuite
         {
             MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
             CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
+            MapChromeLayer.Visibility = Visibility.Collapsed;
             SearchOverlay.Visibility = Visibility.Visible;
             RenderRecentSearchesUi();
             SearchInputBox.Focus(FocusState.Programmatic);
@@ -1353,6 +1364,7 @@ namespace HereNavigationSuite
         private void CloseSearchBtn_Click(object sender, RoutedEventArgs e)
         {
             SearchOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
         }
 
         private async void SearchGoBtn_Click(object sender, RoutedEventArgs e)
@@ -1431,6 +1443,7 @@ namespace HereNavigationSuite
             var place = e.ClickedItem as PlaceResult;
             if (place == null) return;
             SearchOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
             _selectedPlace = place;
             _mapLat = place.Lat;
             _mapLon = place.Lon;
@@ -1446,12 +1459,14 @@ namespace HereNavigationSuite
             CollectionsList.ItemsSource = null;
             CollectionsList.ItemsSource = _collections;
             CollectionsEmptyText.Visibility = _collections.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Collapsed;
             CollectionsOverlay.Visibility = Visibility.Visible;
         }
 
         private void CloseCollectionsBtn_Click(object sender, RoutedEventArgs e)
         {
             CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
         }
 
         private async void CollectionsList_ItemClick(object sender, ItemClickEventArgs e)
@@ -1459,6 +1474,7 @@ namespace HereNavigationSuite
             var place = e.ClickedItem as PlaceResult;
             if (place == null) return;
             CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
             _selectedPlace = place;
             _mapLat = place.Lat;
             _mapLon = place.Lon;
