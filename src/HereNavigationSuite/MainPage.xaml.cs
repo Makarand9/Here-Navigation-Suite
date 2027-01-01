@@ -1681,15 +1681,15 @@ namespace HereNavigationSuite
                         if (pct < 0) pct = 0;
                         if (pct > 100) pct = 100;
                         bool charging = report.Status == Windows.System.Power.BatteryStatus.Charging;
-                        if (DriveBatteryText != null) DriveBatteryText.Text = charging ? (pct.ToString(CultureInfo.InvariantCulture) + "%+") : (pct.ToString(CultureInfo.InvariantCulture) + "%");
-                        if (DriveBatteryFill != null)
-                        {
-                            DriveBatteryFill.Width = Math.Max(1.0, Math.Round(14.0 * pct / 100.0));
-                            if (charging) DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x38, 0xBD, 0xF8));
-                            else if (pct <= 15) DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0xEF, 0x44, 0x44));
-                            else if (pct <= 25) DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0xF5, 0x9E, 0x0B));
-                            else DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x67, 0xC3, 0x2E));
-                        }
+                        SolidColorBrush barBrush;
+                        if (charging) barBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x00, 0x78, 0xD7));
+                        else if (pct <= 20) barBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0xD6, 0x1F, 0x26));
+                        else barBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x11, 0x11, 0x11));
+
+                        if (DriveBatBar1 != null) { DriveBatBar1.Visibility = pct > 0 ? Visibility.Visible : Visibility.Collapsed; DriveBatBar1.Fill = barBrush; }
+                        if (DriveBatBar2 != null) { DriveBatBar2.Visibility = pct > 25 ? Visibility.Visible : Visibility.Collapsed; DriveBatBar2.Fill = barBrush; }
+                        if (DriveBatBar3 != null) { DriveBatBar3.Visibility = pct > 50 ? Visibility.Visible : Visibility.Collapsed; DriveBatBar3.Fill = barBrush; }
+                        if (DriveBatBar4 != null) { DriveBatBar4.Visibility = pct > 75 ? Visibility.Visible : Visibility.Collapsed; DriveBatBar4.Fill = barBrush; }
                     }
                 }
             }

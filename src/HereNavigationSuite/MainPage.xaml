@@ -718,26 +718,25 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Top-Left 1:1 WP8.1 Live Battery Indicator (Right below blue turn banner / maneuver box!) -->
-                <Border x:Name="DriveBatteryBadge"
+                <!-- Top-Left 1:1 WP8.1 Bare Battery Icon with 4 Discrete Bars (Zero Percentage Text, Zero Box!) -->
+                <Canvas x:Name="DriveBatteryBadge"
                         HorizontalAlignment="Left"
                         VerticalAlignment="Top"
                         Margin="10,10,0,0"
-                        Background="#CC10141A"
-                        BorderBrush="#66FFFFFF"
-                        BorderThickness="1"
-                        CornerRadius="3"
-                        Padding="6,3"
+                        Width="34" Height="16"
                         IsHitTestVisible="False">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Canvas Width="24" Height="12" Margin="0,0,5,0">
-                            <Rectangle Canvas.Left="0" Canvas.Top="1" Width="20" Height="10" Stroke="#FFFFFF" StrokeThickness="1.5" Fill="#FF10141A" />
-                            <Rectangle Canvas.Left="20" Canvas.Top="4" Width="3" Height="4" Fill="#FFFFFF" />
-                            <Rectangle x:Name="DriveBatteryFill" Canvas.Left="3" Canvas.Top="3" Width="14" Height="6" Fill="#FF67C32E" />
-                        </Canvas>
-                        <TextBlock x:Name="DriveBatteryText" Text="--%" FontSize="11" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Border>
+                    <!-- Subtle white outer halo for daylight + night map contrast -->
+                    <Rectangle Canvas.Left="0" Canvas.Top="1" Width="30" Height="14" Stroke="#CCFFFFFF" StrokeThickness="2" Fill="#E6FFFFFF" />
+                    <Rectangle Canvas.Left="29" Canvas.Top="5" Width="4" Height="6" Fill="#CCFFFFFF" />
+                    <!-- Crisp black WP8.1 battery shell -->
+                    <Rectangle Canvas.Left="1" Canvas.Top="2" Width="28" Height="12" Stroke="#FF111111" StrokeThickness="1.8" Fill="#FFFFFFFF" />
+                    <Rectangle Canvas.Left="29" Canvas.Top="6" Width="3" Height="4" Fill="#FF111111" />
+                    <!-- 4 Discrete WP8.1 Battery Charge Bars -->
+                    <Rectangle x:Name="DriveBatBar1" Canvas.Left="4" Canvas.Top="4.5" Width="4.5" Height="7" Fill="#FF111111" />
+                    <Rectangle x:Name="DriveBatBar2" Canvas.Left="10" Canvas.Top="4.5" Width="4.5" Height="7" Fill="#FF111111" />
+                    <Rectangle x:Name="DriveBatBar3" Canvas.Left="16" Canvas.Top="4.5" Width="4.5" Height="7" Fill="#FF111111" />
+                    <Rectangle x:Name="DriveBatBar4" Canvas.Left="22" Canvas.Top="4.5" Width="4.5" Height="7" Fill="#FF111111" />
+                </Canvas>
 
                 <!-- Pixel-Exact 1:1 WP8.1 HERE Drive+ Lime-Green Chevron (White Border + Dark Edge) -->
                 <Canvas x:Name="DriveChevronCanvas" IsHitTestVisible="False">
