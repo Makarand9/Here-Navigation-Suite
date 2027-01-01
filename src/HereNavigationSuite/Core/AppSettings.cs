@@ -5,160 +5,176 @@ namespace HereNavigationSuite.Core
 {
     public static class AppSettings
     {
-        private static ApplicationDataContainer Local
+        private static readonly ApplicationDataContainer Local = ApplicationData.Current.LocalSettings;
+
+        public const string HereOrgId = "org980837345";
+        public const int HereTileMonthlyLimit = 30000;
+        public const int HereGeocodeMonthlyLimit = 30000;
+        public const int HereRouteMonthlyLimit = 30000;
+        public const int HereSearchMonthlyLimit = 5000;
+
+        public static double QuotaCapPercent
         {
-            get { return ApplicationData.Current.LocalSettings; }
+            get { return GetDouble("QuotaCapPercent", 85.0); }
+            set { Local.Values["QuotaCapPercent"] = Math.Max(10.0, Math.Min(100.0, value)); }
         }
 
         public static string HereApiKey
         {
             get { return GetString("HereApiKey", ""); }
-            set { SetString("HereApiKey", value ?? ""); }
+            set
+            {
+                string trimmed = (value ?? "").Trim();
+                Local.Values["HereApiKey"] = trimmed;
+                if (!string.IsNullOrEmpty(trimmed) && MapProvider == "CARTO_EN")
+                {
+                    MapProvider = "HERE_V3";
+                }
+            }
         }
 
         public static string TomTomApiKey
         {
             get { return GetString("TomTomApiKey", ""); }
-            set { SetString("TomTomApiKey", value ?? ""); }
+            set { Local.Values["TomTomApiKey"] = (value ?? "").Trim(); }
         }
 
-        public static string ActiveProvider
+        /// <summary>
+        /// Defaults to CARTO_EN (zero-key English map) until a HERE API key is saved,
+        /// eliminating 404 blank screens on first launch.
+        /// </summary>
+        public static string MapProvider
         {
-            // HERE_V3 | OSM | CARTO_EN | TOMTOM | CUSTOM
-            get { return GetString("ActiveProvider", "HERE_V3"); }
-            set { SetString("ActiveProvider", value ?? "HERE_V3"); }
-        }
-
-        public static string CustomTileUrl
-        {
-            get { return GetString("CustomTileUrl", ""); }
-            set { SetString("CustomTileUrl", value ?? ""); }
+            get
+            {
+                string saved = GetString("MapProvider", "");
+                if (string.IsNullOrEmpty(saved))
+                {
+                    return string.IsNullOrEmpty(HereApiKey) ? "CARTO_EN" : "HERE_V3";
+                }
+                if (saved == "HERE_V3" && string.IsNullOrEmpty(HereApiKey))
+                {
+                    return "CARTO_EN";
+                }
+                return saved;
+            }
+            set { Local.Values["MapProvider"] = value ?? "CARTO_EN"; }
         }
 
         public static string MapStyle
         {
-            // day | night | satellite
             get { return GetString("MapStyle", "day"); }
-            set { SetString("MapStyle", value ?? "day"); }
+            set { Local.Values["MapStyle"] = value ?? "day"; }
         }
 
-        public static bool ShowTrafficOverlay
+        public static bool ShowStreetLabels
         {
-            get { return GetBool("ShowTrafficOverlay", false); }
-            set { SetBool("ShowTrafficOverlay", value); }
+            get { return GetBool("ShowStreetLabels", true); }
+            set { Local.Values["ShowStreetLabels"] = value; }
+        }
+
+        public static bool ShowTraffic
+        {
+            get { return GetBool("ShowTraffic", false); }
+            set { Local.Values["ShowTraffic"] = value; }
+        }
+
+        public static bool Drive3DMode
+        {
+            get { return GetBool("Drive3DMode", true); }
+            set { Local.Values["Drive3DMode"] = value; }
+        }
+
+        public static string PreferredLanguage
+        {
+            get { return GetString("PreferredLanguage", "en"); }
+            set { Local.Values["PreferredLanguage"] = string.IsNullOrWhiteSpace(value) ? "en" : value.Trim(); }
+        }
+
+        public static string CustomTileUrl
+        {
+            get { return GetString("CustomTileUrl", "https://tile.openstreetmap.org/{z}/{x}/{y}.png"); }
+            set { Local.Values["CustomTileUrl"] = value ?? ""; }
+        }
+
+        public static bool AvoidMotorways { get { return GetBool("AvoidMotorways", false); } set { Local.Values["AvoidMotorways"] = value; } }
+        public static bool AvoidTolls { get { return GetBool("AvoidTolls", false); } set { Local.Values["AvoidTolls"] = value; } }
+        public static bool AvoidFerries { get { return GetBool("AvoidFerries", false); } set { Local.Values["AvoidFerries"] = value; } }
+        public static bool AvoidTunnels { get { return GetBool("AvoidTunnels", false); } set { Local.Values["AvoidTunnels"] = value; } }
+        public static bool AvoidUnpaved { get { return GetBool("AvoidUnpaved", true); } set { Local.Values["AvoidUnpaved"] = value; } }
+        public static bool AvoidMotorail { get { return GetBool("AvoidMotorail", false); } set { Local.Values["AvoidMotorail"] = value; } }
+
+        public static string RouteMode
+        {
+            get { return GetString("RouteMode", "fast"); }
+            set { Local.Values["RouteMode"] = value ?? "fast"; }
+        }
+
+        public static int SpeedLimitToleranceKmh
+        {
+            get { return GetInt("SpeedLimitToleranceKmh", 5); }
+            set { Local.Values["SpeedLimitToleranceKmh"] = value; }
         }
 
         public static bool VoiceGuidanceEnabled
         {
             get { return GetBool("VoiceGuidanceEnabled", true); }
-            set { SetBool("VoiceGuidanceEnabled", value); }
+            set { Local.Values["VoiceGuidanceEnabled"] = value; }
         }
 
-        public static int CapPercent
+        public static double LastLat { get { return GetDouble("LastLat", 19.0948); } set { Local.Values["LastLat"] = value; } }
+        public static double LastLon { get { return GetDouble("LastLon", 74.7480); } set { Local.Values["LastLon"] = value; } }
+        public static int LastZoom { get { return GetInt("LastZoom", 13); } set { Local.Values["LastZoom"] = Math.Max(3, Math.Min(18, value)); } }
+
+        public static string CollectionsJson
         {
-            get { return GetInt("CapPercent", 85); }
-            set { SetInt("CapPercent", Math.Max(10, Math.Min(100, value))); }
+            get { return GetString("CollectionsJson", "[]"); }
+            set { Local.Values["CollectionsJson"] = value ?? "[]"; }
         }
 
-        // Route 6-option avoidances
-        public static bool AvoidMotorways { get { return GetBool("AvoidMotorways", false); } set { SetBool("AvoidMotorways", value); } }
-        public static bool AvoidTolls { get { return GetBool("AvoidTolls", false); } set { SetBool("AvoidTolls", value); } }
-        public static bool AvoidFerries { get { return GetBool("AvoidFerries", false); } set { SetBool("AvoidFerries", value); } }
-        public static bool AvoidTunnels { get { return GetBool("AvoidTunnels", false); } set { SetBool("AvoidTunnels", value); } }
-        public static bool AvoidUnpaved { get { return GetBool("AvoidUnpaved", true); } set { SetBool("AvoidUnpaved", value); } }
-        public static bool AvoidMotorail { get { return GetBool("AvoidMotorail", false); } set { SetBool("AvoidMotorail", value); } }
-        public static string RouteMode
+        public static void EnsureCurrentMonthQuota()
         {
-            // fast | short
-            get { return GetString("RouteMode", "fast"); }
-            set { SetString("RouteMode", value ?? "fast"); }
-        }
-
-        // Monthly HERE Base Plan Quota Tracking (auto-resets 1st of month)
-        public static void EnsureCurrentQuotaMonth()
-        {
-            string currentMonth = DateTime.UtcNow.ToString("yyyy-MM");
-            string storedMonth = GetString("QuotaMonth", "");
-            if (storedMonth != currentMonth)
+            string monthKey = DateTime.UtcNow.ToString("yyyy-MM");
+            if (GetString("QuotaMonth", "") != monthKey)
             {
-                SetString("QuotaMonth", currentMonth);
-                SetInt("Quota_Tile", 0);
-                SetInt("Quota_Geocode", 0);
-                SetInt("Quota_Route", 0);
-                SetInt("Quota_Search", 0);
-                SetInt("Quota_Transit", 0);
-                DiagLog.Info("QUOTA", "Reset monthly HERE API counters for " + currentMonth);
+                Local.Values["QuotaMonth"] = monthKey;
+                Local.Values["QuotaTiles"] = 0;
+                Local.Values["QuotaGeocode"] = 0;
+                Local.Values["QuotaRoute"] = 0;
+                Local.Values["QuotaSearch"] = 0;
+                DiagLog.Info("QUOTA", "Reset monthly HERE API counters for " + monthKey);
             }
-        }
-
-        public static int GetQuotaUsed(string bucket)
-        {
-            EnsureCurrentQuotaMonth();
-            return GetInt("Quota_" + bucket, 0);
-        }
-
-        public static int GetQuotaFreeLimit(string bucket)
-        {
-            if (bucket == "Tile" || bucket == "Geocode" || bucket == "Route") return 30000;
-            if (bucket == "Search" || bucket == "Transit") return 5000;
-            return 2500;
-        }
-
-        public static int GetQuotaCap(string bucket)
-        {
-            int limit = GetQuotaFreeLimit(bucket);
-            return (limit * CapPercent) / 100;
         }
 
         public static bool CanConsumeQuota(string bucket)
         {
-            EnsureCurrentQuotaMonth();
-            int used = GetInt("Quota_" + bucket, 0);
-            int cap = GetQuotaCap(bucket);
+            EnsureCurrentMonthQuota();
+            int used = GetQuotaUsed(bucket);
+            int cap = GetQuotaHardCap(bucket);
             return used < cap;
         }
 
-        public static void IncrementQuota(string bucket, int delta = 1)
+        public static void IncrementQuota(string bucket, int amount = 1)
         {
-            EnsureCurrentQuotaMonth();
-            int used = GetInt("Quota_" + bucket, 0) + delta;
-            SetInt("Quota_" + bucket, used);
+            EnsureCurrentMonthQuota();
+            string key = "Quota" + bucket;
+            Local.Values[key] = GetInt(key, 0) + amount;
         }
 
-        private static string GetString(string key, string def)
+        public static int GetQuotaUsed(string bucket) { return GetInt("Quota" + bucket, 0); }
+
+        public static int GetQuotaHardCap(string bucket)
         {
-            object val;
-            if (Local.Values.TryGetValue(key, out val) && val is string) return (string)val;
-            return def;
+            int limit = HereTileMonthlyLimit;
+            if (bucket == "Geocode") limit = HereGeocodeMonthlyLimit;
+            else if (bucket == "Route") limit = HereRouteMonthlyLimit;
+            else if (bucket == "Search") limit = HereSearchMonthlyLimit;
+            return (int)Math.Floor(limit * (QuotaCapPercent / 100.0));
         }
 
-        private static void SetString(string key, string val)
-        {
-            Local.Values[key] = val;
-        }
-
-        private static int GetInt(string key, int def)
-        {
-            object val;
-            if (Local.Values.TryGetValue(key, out val) && val is int) return (int)val;
-            return def;
-        }
-
-        private static void SetInt(string key, int val)
-        {
-            Local.Values[key] = val;
-        }
-
-        private static bool GetBool(string key, bool def)
-        {
-            object val;
-            if (Local.Values.TryGetValue(key, out val) && val is bool) return (bool)val;
-            return def;
-        }
-
-        private static void SetBool(string key, bool val)
-        {
-            Local.Values[key] = val;
-        }
+        private static string GetString(string k, string def) { return Local.Values.ContainsKey(k) ? (Local.Values[k] as string ?? def) : def; }
+        private static bool GetBool(string k, bool def) { return Local.Values.ContainsKey(k) && Local.Values[k] is bool ? (bool)Local.Values[k] : def; }
+        private static int GetInt(string k, int def) { return Local.Values.ContainsKey(k) && Local.Values[k] is int ? (int)Local.Values[k] : def; }
+        private static double GetDouble(string k, double def) { return Local.Values.ContainsKey(k) && Local.Values[k] is double ? (double)Local.Values[k] : def; }
     }
 }

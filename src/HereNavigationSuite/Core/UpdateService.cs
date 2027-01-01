@@ -18,7 +18,7 @@ namespace HereNavigationSuite.Core
 
     public static class UpdateService
     {
-        public const string CurrentVersion = "0.0.1";
+        public const string CurrentVersion = "0.0.2";
         public const string VersionJsonUrl =
             "https://github.com/Makarand9/HERE-Navigation-Suite/releases/latest/download/version.json";
 
@@ -48,8 +48,9 @@ namespace HereNavigationSuite.Core
             }
             catch (Exception ex)
             {
+                string detail = ex.InnerException != null ? (ex.Message + " | " + ex.InnerException.Message) : ex.Message;
                 res.Success = false;
-                res.Message = "Update check failed: " + ex.Message;
+                res.Message = "Update check failed: " + detail;
                 DiagLog.Warn("UPDATER", res.Message);
             }
             return res;

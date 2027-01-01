@@ -47,7 +47,22 @@ namespace HereNavigationSuite.Services
 
                 IsRunning = true;
                 DiagLog.Info("GPS", "High-accuracy 1 Hz GPS started.");
-                return "GPS active (High accuracy)";
+
+                // Request an immediate first position fix (works indoors & outdoors)
+                try
+                {
+                    Geoposition pos = await _locator.GetGeopositionAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(8));
+                    if (pos != null && pos.Coordinate != null)
+                    {
+                        EmitCoordinate(pos.Coordinate);
+                    }
+                }
+                catch (Exception initEx)
+                {
+                    DiagLog.Warn("GPS", "Initial fix pending: " + initEx.Message);
+                }
+
+                return "GPS active";
             }
             catch (Exception ex)
             {
@@ -71,31 +86,38 @@ namespace HereNavigationSuite.Services
         {
             try
             {
-                var coord = args.Position.Coordinate;
-                double lat = coord.Point.Position.Latitude;
-                double lon = coord.Point.Position.Longitude;
-                if (double.IsNaN(lat) || double.IsNaN(lon)) return;
-                if (coord.Accuracy > 120) return; // filter wild spikes
-
-                double speedMs = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value)) ? coord.Speed.Value : 0.0;
-                double heading = (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && speedMs >= 1.5)
-                    ? coord.Heading.Value
-                    : (LastFix != null ? LastFix.Heading : 0.0);
-
-                var fix = new GpsFix
+                if (args != null && args.Position != null && args.Position.Coordinate != null)
                 {
-                    Lat = lat,
-                    Lon = lon,
-                    SpeedKmh = Math.Max(0.0, speedMs * 3.6),
-                    AccuracyMeters = coord.Accuracy,
-                    Heading = heading
-                };
-                LastFix = fix;
-
-                var h = FixUpdated;
-                if (h != null) h(fix);
+                    EmitCoordinate(args.Position.Coordinate);
+                }
             }
             catch { }
+        }
+
+        private static void EmitCoordinate(Geocoordinate coord)
+        {
+            double lat = coord.Point.Position.Latitude;
+            double lon = coord.Point.Position.Longitude;
+            if (double.IsNaN(lat) || double.IsNaN(lon)) return;
+            if (coord.Accuracy > 2500) return;
+
+            double speedMs = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value)) ? coord.Speed.Value : 0.0;
+            double heading = (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && speedMs >= 1.2)
+                ? coord.Heading.Value
+                : (LastFix != null ? LastFix.Heading : 0.0);
+
+            var fix = new GpsFix
+            {
+                Lat = lat,
+                Lon = lon,
+                SpeedKmh = Math.Max(0.0, speedMs * 3.6),
+                AccuracyMeters = coord.Accuracy,
+                Heading = heading
+            };
+            LastFix = fix;
+
+            var h = FixUpdated;
+            if (h != null) h(fix);
         }
     }
 }

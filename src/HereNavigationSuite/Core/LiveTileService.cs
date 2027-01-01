@@ -6,67 +6,75 @@ namespace HereNavigationSuite.Core
 {
     public static class LiveTileService
     {
-        private static string EscapeXml(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            return s
-                .Replace("&", "&amp;")
-                .Replace("<", "&lt;")
-                .Replace(">", "&gt;")
-                .Replace("\"", "&quot;")
-                .Replace("'", "&apos;");
-        }
-
-        public static void UpdateModuleTile(string moduleTitle, string line1, string line2, int badgeNumber = 0)
+        /// <summary>
+        /// Clears any temporary live tile text so the pinned Start Tile returns
+        /// cleanly to the Modern 1 (Cyan Pointer Accent) logo tile.
+        /// </summary>
+        public static void ClearToLogo()
         {
             try
             {
-                string safeTitle = EscapeXml(moduleTitle ?? "HERE Navigation Suite");
-                string safeL1 = EscapeXml(line1 ?? "");
-                string safeL2 = EscapeXml(line2 ?? "");
-
-                string tileXml =
-                    "<tile>" +
-                    "  <visual branding=\"name\">" +
-                    "    <binding template=\"TileMedium\" displayName=\"" + safeTitle + "\">" +
-                    "      <text hint-style=\"caption\" hint-wrap=\"true\">" + safeL1 + "</text>" +
-                    "      <text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeL2 + "</text>" +
-                    "    </binding>" +
-                    "    <binding template=\"TileWide\" displayName=\"" + safeTitle + "\">" +
-                    "      <text hint-style=\"subtitle\" hint-wrap=\"true\">" + safeL1 + "</text>" +
-                    "      <text hint-style=\"bodySubtle\" hint-wrap=\"true\">" + safeL2 + "</text>" +
-                    "    </binding>" +
-                    "    <binding template=\"TileLarge\" displayName=\"" + safeTitle + "\">" +
-                    "      <text hint-style=\"subtitle\" hint-wrap=\"true\">" + safeTitle + "</text>" +
-                    "      <text hint-style=\"body\" hint-wrap=\"true\">" + safeL1 + "</text>" +
-                    "      <text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeL2 + "</text>" +
-                    "    </binding>" +
-                    "  </visual>" +
-                    "</tile>";
-
-                var xmlDoc = new XmlDocument();
-                xmlDoc.LoadXml(tileXml);
-                var notification = new TileNotification(xmlDoc);
-                TileUpdateManager.CreateTileUpdaterForApplication().Update(notification);
-
-                if (badgeNumber > 0)
-                {
-                    var badgeDoc = BadgeUpdateManager.GetTemplateContent(BadgeTemplateType.BadgeNumber);
-                    var badgeEl = (XmlElement)badgeDoc.SelectSingleNode("/badge");
-                    badgeEl.SetAttribute("value", badgeNumber.ToString());
-                    BadgeUpdateManager.CreateBadgeUpdaterForApplication().Update(new BadgeNotification(badgeDoc));
-                }
-                else
-                {
-                    BadgeUpdateManager.CreateBadgeUpdaterForApplication().Clear();
-                }
-
-                DiagLog.Info("TILE", "Updated Live Tile & Lock Screen -> " + moduleTitle + " | " + line1);
+                TileUpdateManager.CreateTileUpdaterForApplication().Clear();
+                BadgeUpdateManager.CreateBadgeUpdaterForApplication().Clear();
+                DiagLog.Info("TILE", "Cleared live tile overlay -> showing Modern 1 brand logo.");
             }
             catch (Exception ex)
             {
-                DiagLog.Warn("TILE", "Live Tile update skipped: " + ex.Message);
+                DiagLog.Warn("TILE", "Tile clear skipped: " + ex.Message);
             }
+        }
+
+        /// <summary>
+        /// Updates the Start Tile and Lock Screen ONLY during active navigation or commute alerts.
+        /// </summary>
+        public static void UpdateActiveNavigation(string moduleTitle, string primaryLine, string secondaryLine)
+        {
+            try
+            {
+                string safeModule = EscapeXml(moduleTitle);
+                string safePrimary = EscapeXml(primaryLine);
+                string safeSecondary = EscapeXml(secondaryLine);
+
+                string xml =
+                    "<tile>" +
+                    "<visual branding=\"name\" displayName=\"" + safeModule + "\">" +
+                    "<binding template=\"TileMedium\">" +
+                    "<text hint-style=\"caption\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
+                    "</binding>" +
+                    "<binding template=\"TileWide\">" +
+                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
+                    "</binding>" +
+                    "<binding template=\"TileLarge\">" +
+                    "<text hint-style=\"title\" hint-wrap=\"true\">" + safeModule + "</text>" +
+                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"bodySubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
+                    "</binding>" +
+                    "</visual>" +
+                    "</tile>";
+
+                var doc = new XmlDocument();
+                doc.LoadXml(xml);
+                var updater = TileUpdateManager.CreateTileUpdaterForApplication();
+                updater.EnableNotificationQueue(false);
+                updater.Update(new TileNotification(doc));
+                DiagLog.Info("TILE", "Updated active navigation tile -> " + moduleTitle + " | " + primaryLine);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("TILE", "Live tile update skipped: " + ex.Message);
+            }
+        }
+
+        private static string EscapeXml(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("&", "&amp;")
+                    .Replace("<", "&lt;")
+                    .Replace(">", "&gt;")
+                    .Replace("\"", "&quot;")
+                    .Replace("'", "&apos;");
         }
     }
 }

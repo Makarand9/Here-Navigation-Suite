@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using Windows.Storage;
 using Windows.Storage.Streams;
@@ -12,170 +15,240 @@ namespace HereNavigationSuite.Services
     public static class TileCacheService
     {
         private static readonly HttpClient Http = CreateClient();
+        private static readonly Dictionary<string, BitmapImage> MemCache = new Dictionary<string, BitmapImage>();
+        private static readonly LinkedList<string> MemLru = new LinkedList<string>();
 
         private static HttpClient CreateClient()
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(12);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.1");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.2");
             return c;
         }
 
-        public static string BuildTileUrl(int z, int x, int y, out string effectiveProvider)
+        public static string BuildTileUrl(int z, int x, int y, string style)
         {
-            string provider = AppSettings.ActiveProvider;
-            string style = AppSettings.MapStyle;
+            string provider = AppSettings.MapProvider;
+            string lang = AppSettings.PreferredLanguage;
 
-            // Enforce 85% monthly HERE quota cap -> seamless fallback to Carto English / OSM
-            if (provider == "HERE_V3")
+            // 1. HERE Raster Tile v3 when API key is configured & under 85% monthly safety cap
+            if (provider == "HERE_V3" && !string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Tiles"))
             {
-                if (string.IsNullOrWhiteSpace(AppSettings.HereApiKey) || !AppSettings.CanConsumeQuota("Tile"))
-                {
-                    effectiveProvider = "CARTO_EN";
-                }
-                else
-                {
-                    effectiveProvider = "HERE_V3";
-                    string hereStyle = "explore.day";
-                    if (style == "night") hereStyle = "explore.night";
-                    else if (style == "satellite") hereStyle = "satellite.day";
-                    return string.Format(
-                        "https://maps.hereapi.com/v3/base/mc/{0}/{1}/{2}/png?style={3}&lang=en&apiKey={4}",
-                        z, x, y, hereStyle, Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
-                }
-            }
-            else
-            {
-                effectiveProvider = provider;
+                string hStyle = "explore.day";
+                if (style == "night") hStyle = "explore.night";
+                else if (style == "satellite") hStyle = "explore.satellite.day";
+                else if (AppSettings.ShowTraffic) hStyle = "explore.day";
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://maps.hereapi.com/v3/base/mc/{0}/{1}/{2}/png8?style={3}&lang={4}&apiKey={5}",
+                    z, x, y, hStyle, Uri.EscapeDataString(lang), Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
             }
 
-            if (effectiveProvider == "TOMTOM" && !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+            // 2. TomTom Free Tier when selected & key present
+            if (provider == "TOMTOM" && !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
             {
-                string ttStyle = (style == "night") ? "night" : "main";
-                return string.Format(
+                string tStyle = style == "night" ? "night" : "main";
+                return string.Format(CultureInfo.InvariantCulture,
                     "https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}",
-                    ttStyle, z, x, y, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
+                    tStyle, z, x, y, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
             }
 
-            if (effectiveProvider == "CUSTOM" && !string.IsNullOrWhiteSpace(AppSettings.CustomTileUrl))
+            // 3. Satellite zero-key fallback (Esri World Imagery — note {z}/{y}/{x})
+            if (style == "satellite")
+            {
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{0}/{2}/{1}",
+                    z, x, y);
+            }
+
+            // 4. Night zero-key fallback (Carto Dark)
+            if (style == "night")
+            {
+                string darkLayer = AppSettings.ShowStreetLabels ? "dark_all" : "dark_nolabels";
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://a.basemaps.cartocdn.com/{0}/{1}/{2}/{3}.png", darkLayer, z, x, y);
+            }
+
+            // 5. Custom URL
+            if (provider == "CUSTOM" && !string.IsNullOrWhiteSpace(AppSettings.CustomTileUrl))
             {
                 return AppSettings.CustomTileUrl
-                    .Replace("{z}", z.ToString())
-                    .Replace("{x}", x.ToString())
-                    .Replace("{y}", y.ToString());
+                    .Replace("{z}", z.ToString(CultureInfo.InvariantCulture))
+                    .Replace("{x}", x.ToString(CultureInfo.InvariantCulture))
+                    .Replace("{y}", y.ToString(CultureInfo.InvariantCulture));
             }
 
-            if (effectiveProvider == "OSM")
+            // 6. Standard OpenStreetMap
+            if (provider == "OSM")
             {
-                return string.Format("https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
             }
 
-            // Default clean English fallback: Carto Voyager / Dark Matter
-            string carto = (style == "night") ? "dark_all" : "rastertiles/voyager";
-            return string.Format("https://a.basemaps.cartocdn.com/{0}/{1}/{2}.png", carto, z, x, y);
+            // 7. Default Zero-Key English Map (Carto Voyager — warm HERE-like palette, crisp labels, W10M TLS trusted)
+            string voyagerLayer = AppSettings.ShowStreetLabels ? "voyager" : "voyager_nolabels";
+            return string.Format(CultureInfo.InvariantCulture,
+                "https://a.basemaps.cartocdn.com/rastertiles/{0}/{1}/{2}/{3}.png", voyagerLayer, z, x, y);
         }
 
-        public static async Task<byte[]> GetOrFetchRawPngAsync(int z, int x, int y, bool allowNetwork = true)
+        private static string GetCacheKey(int z, int x, int y, string style)
         {
-            string effectiveProvider;
-            string url = BuildTileUrl(z, x, y, out effectiveProvider);
-            string fileName = string.Format("{0}_{1}_{2}_{3}_{4}.png", effectiveProvider, AppSettings.MapStyle, z, x, y);
+            string lbl = AppSettings.ShowStreetLabels ? "L1" : "L0";
+            return string.Format(CultureInfo.InvariantCulture, "{0}_{1}_{2}_{3}_{4}_{5}",
+                AppSettings.MapProvider, style, lbl, z, x, y);
+        }
 
-            StorageFolder cacheFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
-                "TileCache", CreationCollisionOption.OpenIfExists);
-
-            // 1. Check Zero-Bloat Raw PNG Cache on disk first
-            IStorageItem existing = await cacheFolder.TryGetItemAsync(fileName);
-            if (existing is StorageFile)
+        public static BitmapImage TryGetMemoryTile(int z, int x, int y, string style)
+        {
+            string key = GetCacheKey(z, x, y, style);
+            BitmapImage img;
+            if (MemCache.TryGetValue(key, out img))
             {
-                IBuffer buf = await FileIO.ReadBufferAsync((StorageFile)existing);
-                byte[] cached = new byte[buf.Length];
-                DataReader.FromBuffer(buf).ReadBytes(cached);
-                if (cached.Length > 100) return cached;
-            }
-
-            if (!allowNetwork) return null;
-
-            // 2. Fetch raw compressed PNG bytes directly (15-45 KB/tile, NEVER Bgra8!)
-            try
-            {
-                byte[] rawPng = await Http.GetByteArrayAsync(url);
-                if (rawPng != null && rawPng.Length > 100)
-                {
-                    if (effectiveProvider == "HERE_V3")
-                    {
-                        AppSettings.IncrementQuota("Tile", 1);
-                    }
-                    // Atomic write to .tmp then rename so cache never corrupts
-                    StorageFile tmp = await cacheFolder.CreateFileAsync(fileName + ".tmp", CreationCollisionOption.ReplaceExisting);
-                    await FileIO.WriteBytesAsync(tmp, rawPng);
-                    await tmp.RenameAsync(fileName, NameCollisionOption.ReplaceExisting);
-                    return rawPng;
-                }
-            }
-            catch (Exception ex)
-            {
-                DiagLog.Warn("TILE", string.Format("Tile {0}/{1}/{2} failed: {3}", z, x, y, ex.Message));
+                return img;
             }
             return null;
         }
 
-        public static async Task<BitmapImage> DecodeToBitmapAsync(byte[] rawPng)
+        private static void PutMemoryTile(string key, BitmapImage img)
         {
-            if (rawPng == null || rawPng.Length == 0) return null;
-            using (var ms = new InMemoryRandomAccessStream())
+            int cap = Math.Max(32, MemoryAndBatteryGuard.MaxInMemoryTiles);
+            if (!MemCache.ContainsKey(key))
             {
-                using (var writer = new DataWriter(ms.GetOutputStreamAt(0)))
+                MemLru.AddFirst(key);
+                while (MemLru.Count > cap)
                 {
-                    writer.WriteBytes(rawPng);
-                    await writer.StoreAsync();
-                    writer.DetachStream();
+                    string oldest = MemLru.Last.Value;
+                    MemLru.RemoveLast();
+                    MemCache.Remove(oldest);
                 }
-                ms.Seek(0);
+            }
+            MemCache[key] = img;
+        }
+
+        public static void ClearMemoryCache()
+        {
+            MemCache.Clear();
+            MemLru.Clear();
+        }
+
+        public static async Task<BitmapImage> GetTileImageAsync(int z, int x, int y, string style)
+        {
+            string key = GetCacheKey(z, x, y, style);
+            BitmapImage memImg;
+            if (MemCache.TryGetValue(key, out memImg))
+            {
+                return memImg;
+            }
+
+            byte[] pngBytes = await GetRawTileBytesAsync(z, x, y, style, false);
+            if (pngBytes == null || pngBytes.Length < 64) return null;
+
+            try
+            {
                 var bmp = new BitmapImage();
-                await bmp.SetSourceAsync(ms);
+                using (var ras = new InMemoryRandomAccessStream())
+                {
+                    await ras.WriteAsync(pngBytes.AsBuffer());
+                    ras.Seek(0);
+                    await bmp.SetSourceAsync(ras);
+                }
+                PutMemoryTile(key, bmp);
                 return bmp;
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("TILE", "Decode failed " + z + "/" + x + "/" + y + ": " + ex.Message);
+                return null;
             }
         }
 
-        public static async Task<Tuple<int, double>> GetCacheStatsAsync()
+        public static async Task<byte[]> GetRawTileBytesAsync(int z, int x, int y, string style, bool cacheOnly)
+        {
+            string fileName = GetCacheKey(z, x, y, style) + ".png";
+            StorageFolder folder = await GetTilesFolderAsync();
+
+            try
+            {
+                IStorageItem existing = await folder.TryGetItemAsync(fileName);
+                if (existing is StorageFile)
+                {
+                    IBuffer buf = await FileIO.ReadBufferAsync((StorageFile)existing);
+                    return buf.ToArray();
+                }
+            }
+            catch { }
+
+            if (cacheOnly) return null;
+
+            string url = BuildTileUrl(z, x, y, style);
+            try
+            {
+                byte[] bytes = await Http.GetByteArrayAsync(url);
+                if (bytes != null && bytes.Length > 64)
+                {
+                    if (AppSettings.MapProvider == "HERE_V3" && !string.IsNullOrWhiteSpace(AppSettings.HereApiKey))
+                    {
+                        AppSettings.IncrementQuota("Tiles", 1);
+                    }
+                    if (await MemoryAndBatteryGuard.HasSafeFreeStorageAsync())
+                    {
+                        await WriteAtomicAsync(folder, fileName, bytes);
+                    }
+                    return bytes;
+                }
+            }
+            catch (Exception ex)
+            {
+                string detail = ex.InnerException != null ? (ex.Message + " | " + ex.InnerException.Message) : ex.Message;
+                DiagLog.Warn("TILE", string.Format("Tile {0}/{1}/{2} failed ({3}): {4}", z, x, y, AppSettings.MapProvider, detail));
+            }
+            return null;
+        }
+
+        private static async Task WriteAtomicAsync(StorageFolder folder, string finalName, byte[] data)
         {
             try
             {
-                StorageFolder cacheFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
-                    "TileCache", CreationCollisionOption.OpenIfExists);
-                var files = await cacheFolder.GetFilesAsync();
-                ulong totalBytes = 0;
-                foreach (var f in files)
-                {
-                    var p = await f.GetBasicPropertiesAsync();
-                    totalBytes += p.Size;
-                }
-                return Tuple.Create(files.Count, totalBytes / (1024.0 * 1024.0));
+                string tmpName = finalName + ".tmp";
+                StorageFile tmp = await folder.CreateFileAsync(tmpName, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteBytesAsync(tmp, data);
+                await tmp.RenameAsync(finalName, NameCollisionOption.ReplaceExisting);
             }
-            catch
+            catch { }
+        }
+
+        public static async Task<Tuple<int, long>> GetCacheStatsAsync()
+        {
+            StorageFolder folder = await GetTilesFolderAsync();
+            var files = await folder.GetFilesAsync();
+            long totalBytes = 0;
+            int count = 0;
+            foreach (StorageFile f in files)
             {
-                return Tuple.Create(0, 0.0);
+                if (f.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                {
+                    var props = await f.GetBasicPropertiesAsync();
+                    totalBytes += (long)props.Size;
+                    count++;
+                }
             }
+            return Tuple.Create(count, totalBytes);
         }
 
         public static async Task ClearCacheAsync()
         {
-            try
+            ClearMemoryCache();
+            StorageFolder folder = await GetTilesFolderAsync();
+            var files = await folder.GetFilesAsync();
+            foreach (StorageFile f in files)
             {
-                StorageFolder cacheFolder = await ApplicationData.Current.LocalFolder.CreateFolderAsync(
-                    "TileCache", CreationCollisionOption.OpenIfExists);
-                var files = await cacheFolder.GetFilesAsync();
-                foreach (var f in files)
-                {
-                    await f.DeleteAsync();
-                }
-                DiagLog.Info("OFFLINE", "Cleared all cached tiles.");
+                try { await f.DeleteAsync(); } catch { }
             }
-            catch (Exception ex)
-            {
-                DiagLog.Warn("OFFLINE", "ClearCache error: " + ex.Message);
-            }
+            DiagLog.Info("CACHE", "Cleared all cached raw PNG tiles.");
+        }
+
+        private static async Task<StorageFolder> GetTilesFolderAsync()
+        {
+            return await ApplicationData.Current.LocalFolder.CreateFolderAsync("tile_cache", CreationCollisionOption.OpenIfExists);
         }
     }
 }
