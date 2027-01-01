@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Data.Json;
+using Windows.Devices.Power;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
@@ -94,6 +95,8 @@ namespace HereNavigationSuite
         private List<PlaceResult> _collections = new List<PlaceResult>();
         private List<string> _recentSearches = new List<string>();
         private CancellationTokenSource _searchDebounceCts = null;
+        private DispatcherTimer _statusTimer = null;
+        private bool _driveOverviewActive = false;
 
         public MainPage()
         {
@@ -112,6 +115,16 @@ namespace HereNavigationSuite
                 _driveLat = _mapLat;
                 _driveLon = _mapLon;
                 _driveZoom = Math.Max(MinZoom, Math.Min(MaxZoom, Math.Max(_mapZoom, 15)));
+
+                // Live Clock + Battery % timer (1:1 WP8.1 HERE Drive+ header & battery indicator)
+                UpdateBatteryAndClock();
+                if (_statusTimer == null)
+                {
+                    _statusTimer = new DispatcherTimer();
+                    _statusTimer.Interval = TimeSpan.FromSeconds(15);
+                    _statusTimer.Tick += (s_t, e_t) => UpdateBatteryAndClock();
+                    _statusTimer.Start();
+                }
 
                 LoadCollectionsFromSettings();
                 LoadRecentSearchesFromSettings();
@@ -141,6 +154,7 @@ namespace HereNavigationSuite
 
         private void MainPage_Unloaded(object sender, RoutedEventArgs e)
         {
+            if (_statusTimer != null) { _statusTimer.Stop(); _statusTimer = null; }
             try
             {
                 SystemNavigationManager.GetForCurrentView().BackRequested -= OnBackRequested;
@@ -248,6 +262,15 @@ namespace HereNavigationSuite
         private void NavToDrive_Click(object sender, RoutedEventArgs e) { SwitchActiveView("drive"); }
         private void NavToOffline_Click(object sender, RoutedEventArgs e) { SwitchActiveView("offline"); }
         private void NavToSettings_Click(object sender, RoutedEventArgs e) { SwitchActiveView("settings"); }
+        private async void NavToTransit_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.MapFeature = "transit";
+            AppSettings.ShowTraffic = false;
+            SyncUiFromSettings();
+            SwitchActiveView("map");
+            ShowToastAsync("HERE Transit (Public Transport) active");
+            await RenderMapAsync();
+        }
 
         private void AppBarMoreBtn_Click(object sender, RoutedEventArgs e)
         {
@@ -277,6 +300,7 @@ namespace HereNavigationSuite
             string feat = AppSettings.MapFeature;
             FeatStandardRadio.IsChecked = (feat == "standard");
             FeatPedestrianRadio.IsChecked = (feat == "pedestrian");
+            FeatTopoRadio.IsChecked = (feat == "topo");
             FeatTransitRadio.IsChecked = (feat == "transit");
             FeatTrafficRadio.IsChecked = (feat == "traffic");
 
@@ -415,6 +439,8 @@ namespace HereNavigationSuite
                 UpdateTravelModeButtons();
                 MapOptionsNoteText.Text = "Pedestrian street map (Esri World Street + Walk routing) active.";
             }
+            else if (feat == "topo")
+                MapOptionsNoteText.Text = "Topographic contour & elevation map (OpenTopoMap) active.";
             else if (feat == "transit")
                 MapOptionsNoteText.Text = "Public transport lines (MemoMaps ÖPNVKarte) active.";
             else if (feat == "traffic")
@@ -802,7 +828,14 @@ namespace HereNavigationSuite
                 }
             }
 
-            // Prune out-of-view or stale-zoom/style tiles cleanly without flashing visible tiles!
+            if (tasks.Count > 0)
+            {
+                await Task.WhenAll(tasks);
+            }
+
+            // Only prune old tiles if this render is still the latest (zero blank flash during zoom!)
+            if ((isDrive && _driveRenderSeq != renderSeq) || (!isDrive && _mapRenderSeq != renderSeq)) return;
+
             var removeBase = new List<string>();
             foreach (var kv in basePool)
             {
@@ -823,11 +856,6 @@ namespace HereNavigationSuite
             {
                 overlayCanvas.Children.Remove(ovPool[k]);
                 ovPool.Remove(k);
-            }
-
-            if (tasks.Count > 0)
-            {
-                await Task.WhenAll(tasks);
             }
         }
 
@@ -895,33 +923,49 @@ namespace HereNavigationSuite
                 DrawClippedRoute(MapRouteCanvas, _activeRoute.PolylinePoints, _mapLat, _mapLon, _mapZoom, w, h, 0.50, false);
             }
 
-            // Draw live GPS green/white dot + translucent green halo (pixel-exact!)
+            // Draw 1:1 WP8.1 HERE Maps My Location pointer (translucent lime halo + black outer ring + lime-green ring + black center dot)
             if (_lastGpsFix != null)
             {
                 Point gp = LatLonToScreen(_lastGpsFix.Lat, _lastGpsFix.Lon, _mapLat, _mapLon, _mapZoom, w, h, 0.50);
-                if (gp.X >= -40 && gp.X <= w + 40 && gp.Y >= -40 && gp.Y <= h + 40)
+                if (gp.X >= -50 && gp.X <= w + 50 && gp.Y >= -50 && gp.Y <= h + 50)
                 {
                     var halo = new Ellipse
                     {
-                        Width = 34, Height = 34,
-                        Fill = new SolidColorBrush(Color.FromArgb(0x38, 0x34, 0xB5, 0x45)),
-                        Stroke = new SolidColorBrush(Color.FromArgb(0x88, 0x34, 0xB5, 0x45)),
-                        StrokeThickness = 1.2
+                        Width = 48, Height = 48,
+                        Fill = new SolidColorBrush(Color.FromArgb(0x38, 0x67, 0xC3, 0x2E)),
+                        Stroke = new SolidColorBrush(Color.FromArgb(0x66, 0x67, 0xC3, 0x2E)),
+                        StrokeThickness = 1.0
                     };
-                    Canvas.SetLeft(halo, gp.X - 17);
-                    Canvas.SetTop(halo, gp.Y - 17);
+                    Canvas.SetLeft(halo, gp.X - 24);
+                    Canvas.SetTop(halo, gp.Y - 24);
                     MapMarkerCanvas.Children.Add(halo);
 
-                    var dot = new Ellipse
+                    var outerBlack = new Ellipse
                     {
-                        Width = 14, Height = 14,
-                        Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x2E, 0xA8, 0x3F)),
-                        Stroke = new SolidColorBrush(Colors.White),
-                        StrokeThickness = 2.5
+                        Width = 22, Height = 22,
+                        Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x11, 0x14, 0x18))
                     };
-                    Canvas.SetLeft(dot, gp.X - 7);
-                    Canvas.SetTop(dot, gp.Y - 7);
-                    MapMarkerCanvas.Children.Add(dot);
+                    Canvas.SetLeft(outerBlack, gp.X - 11);
+                    Canvas.SetTop(outerBlack, gp.Y - 11);
+                    MapMarkerCanvas.Children.Add(outerBlack);
+
+                    var limeRing = new Ellipse
+                    {
+                        Width = 16, Height = 16,
+                        Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x67, 0xC3, 0x2E))
+                    };
+                    Canvas.SetLeft(limeRing, gp.X - 8);
+                    Canvas.SetTop(limeRing, gp.Y - 8);
+                    MapMarkerCanvas.Children.Add(limeRing);
+
+                    var centerDot = new Ellipse
+                    {
+                        Width = 7, Height = 7,
+                        Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x0A, 0x0C, 0x0E))
+                    };
+                    Canvas.SetLeft(centerDot, gp.X - 3.5);
+                    Canvas.SetTop(centerDot, gp.Y - 3.5);
+                    MapMarkerCanvas.Children.Add(centerDot);
                 }
             }
 
@@ -1088,7 +1132,7 @@ namespace HereNavigationSuite
 
             double ms = (DateTime.UtcNow - _mapLastTapReleaseUtc).TotalMilliseconds;
             double dist = Math.Sqrt(Math.Pow(pt.X - _mapLastTapPos.X, 2) + Math.Pow(pt.Y - _mapLastTapPos.Y, 2));
-            if (ms > 0 && ms < 380 && dist < 48)
+            if (ms > 0 && ms < 520 && dist < 75)
             {
                 if (_mapSingleTapCts != null) { _mapSingleTapCts.Cancel(); _mapSingleTapCts = null; }
                 _mapOneFingerZoom = true;
@@ -1104,7 +1148,7 @@ namespace HereNavigationSuite
         {
             Point pt = e.GetCurrentPoint(MapViewport).Position;
             double moveDist = Math.Sqrt(Math.Pow(pt.X - _mapPressStartPos.X, 2) + Math.Pow(pt.Y - _mapPressStartPos.Y, 2));
-            if (moveDist > 10) _mapDraggedThisPress = true;
+            if (moveDist > 14) _mapDraggedThisPress = true;
         }
 
         private async void MapViewport_PointerReleased(object sender, PointerRoutedEventArgs e)
@@ -1178,7 +1222,7 @@ namespace HereNavigationSuite
             if (_mapOneFingerZoom && Math.Abs(e.Delta.Scale - 1.0) <= 0.01)
             {
                 _mapOneFingerDragY += e.Delta.Translation.Y;
-                double liveScale = Math.Pow(2.0, _mapOneFingerDragY / 110.0);
+                double liveScale = Math.Pow(2.0, _mapOneFingerDragY / 95.0);
                 if (liveScale < 0.35) liveScale = 0.35;
                 if (liveScale > 3.20) liveScale = 3.20;
                 MapLiveTransform.ScaleX = liveScale;
@@ -1244,10 +1288,18 @@ namespace HereNavigationSuite
                 if (nz != _mapZoom) { _mapZoom = nz; changed = true; }
             }
 
+            bool wasOneFinger = _mapOneFingerZoom;
             _mapPinchScale = 1.0;
             _mapOneFingerZoom = false;
             _mapOneFingerDragY = 0.0;
             _mapPointers.Clear();
+
+            // UWP touch jitter fix: if a quick Tap 1 triggered Manipulation instead of PointerReleased, record Tap 1 here!
+            if (!wasOneFinger && Math.Abs(tx) < 14.0 && Math.Abs(ty) < 14.0 && Math.Abs(sc - 1.0) < 0.08)
+            {
+                _mapLastTapReleaseUtc = DateTime.UtcNow;
+                _mapLastTapPos = _mapPressStartPos;
+            }
 
             if (changed) await RenderMapAsync();
         }
@@ -1270,7 +1322,7 @@ namespace HereNavigationSuite
 
             double ms = (DateTime.UtcNow - _driveLastTapReleaseUtc).TotalMilliseconds;
             double dist = Math.Sqrt(Math.Pow(pt.X - _driveLastTapPos.X, 2) + Math.Pow(pt.Y - _driveLastTapPos.Y, 2));
-            if (ms > 0 && ms < 380 && dist < 48)
+            if (ms > 0 && ms < 520 && dist < 75)
             {
                 _driveOneFingerZoom = true;
                 _driveOneFingerStartZoom = _driveZoom;
@@ -1285,7 +1337,7 @@ namespace HereNavigationSuite
         {
             Point pt = e.GetCurrentPoint(DriveMapViewport).Position;
             double moveDist = Math.Sqrt(Math.Pow(pt.X - _drivePressStartPos.X, 2) + Math.Pow(pt.Y - _drivePressStartPos.Y, 2));
-            if (moveDist > 10) _driveDraggedThisPress = true;
+            if (moveDist > 14) _driveDraggedThisPress = true;
         }
 
         private async void DriveViewport_PointerReleased(object sender, PointerRoutedEventArgs e)
@@ -1330,7 +1382,7 @@ namespace HereNavigationSuite
             if (_driveOneFingerZoom && Math.Abs(e.Delta.Scale - 1.0) <= 0.01)
             {
                 _driveOneFingerDragY += e.Delta.Translation.Y;
-                double liveScale = Math.Pow(2.0, _driveOneFingerDragY / 110.0);
+                double liveScale = Math.Pow(2.0, _driveOneFingerDragY / 95.0);
                 if (liveScale < 0.35) liveScale = 0.35;
                 if (liveScale > 3.20) liveScale = 3.20;
                 DriveLiveTransform.ScaleX = liveScale;
@@ -1385,10 +1437,18 @@ namespace HereNavigationSuite
                 if (nz != _driveZoom) { _driveZoom = nz; changed = true; }
             }
 
+            bool wasOneFinger = _driveOneFingerZoom;
             _drivePinchScale = 1.0;
             _driveOneFingerZoom = false;
             _driveOneFingerDragY = 0.0;
             _drivePointers.Clear();
+
+            // UWP touch jitter fix: capture Tap 1 even if touch handed off to Manipulation!
+            if (!wasOneFinger && Math.Abs(tx) < 14.0 && Math.Abs(ty) < 14.0 && Math.Abs(sc - 1.0) < 0.08)
+            {
+                _driveLastTapReleaseUtc = DateTime.UtcNow;
+                _driveLastTapPos = _drivePressStartPos;
+            }
 
             if (changed) await RenderDriveAsync();
         }
@@ -1470,20 +1530,32 @@ namespace HereNavigationSuite
 
         private void UpdateGpsButtonVisual()
         {
+            var lime = new SolidColorBrush(Color.FromArgb(0xFF, 0x67, 0xC3, 0x2E));
+            var darkDot = new SolidColorBrush(Color.FromArgb(0xFF, 0x14, 0x18, 0x1D));
             if (_gpsLockMode == 2)
             {
-                MapGpsBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x00, 0xC4, 0xE8));
+                var cyan = new SolidColorBrush(Color.FromArgb(0xFF, 0x00, 0xC4, 0xE8));
+                MapGpsBorder.BorderBrush = cyan;
                 MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x10, 0x2A, 0x3A));
+                MapGpsRing.Fill = cyan;
+                MapGpsRing.Stroke = cyan;
+                MapGpsDot.Fill = darkDot;
             }
             else if (_gpsLockMode == 1)
             {
-                MapGpsBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x4C, 0xAF, 0x50));
-                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x16, 0x2C, 0x1C));
+                MapGpsBorder.BorderBrush = lime;
+                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x18, 0x26, 0x1C));
+                MapGpsRing.Fill = lime;
+                MapGpsRing.Stroke = lime;
+                MapGpsDot.Fill = darkDot;
             }
             else
             {
-                MapGpsBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF));
-                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x24, 0x28, 0x30));
+                MapGpsBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
+                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x2A, 0x2E, 0x34));
+                MapGpsRing.Fill = lime;
+                MapGpsRing.Stroke = lime;
+                MapGpsDot.Fill = darkDot;
             }
         }
 
@@ -1498,7 +1570,7 @@ namespace HereNavigationSuite
                     _gpsLockMode = 1;
                     _mapLat = _lastGpsFix.Lat;
                     _mapLon = _lastGpsFix.Lon;
-                    if (_mapZoom < 15) _mapZoom = 15;
+                    if (_mapZoom < 17) _mapZoom = 17;
                     ShowToastAsync("Following your location");
                 }
                 else if (_gpsLockMode == 1)
@@ -1506,7 +1578,7 @@ namespace HereNavigationSuite
                     _gpsLockMode = 2;
                     _mapLat = _lastGpsFix.Lat;
                     _mapLon = _lastGpsFix.Lon;
-                    if (_mapZoom < 16) _mapZoom = 16;
+                    if (_mapZoom < 18) _mapZoom = 18;
                     double hdg = GpsEngine.LastCompassHeading > 0.1 ? GpsEngine.LastCompassHeading : _lastGpsFix.Heading;
                     _mapHeadingDeg = hdg;
                     MapLiveTransform.Rotation = -hdg;
@@ -1537,18 +1609,88 @@ namespace HereNavigationSuite
 
         private async void DriveGpsRecenterBtn_Click(object sender, RoutedEventArgs e)
         {
-            _driveFollowGps = true;
             if (_lastGpsFix == null && GpsEngine.LastFix != null) _lastGpsFix = GpsEngine.LastFix;
+
+            // 1:1 WP8.1 4-Arrow Button: toggle Full Route Overview <-> Follow-Me Max Detail
+            if (_activeRoute != null && _activeRoute.Success && _activeRoute.PolylinePoints.Count >= 2 && _driveFollowGps && !_driveOverviewActive)
+            {
+                _driveOverviewActive = true;
+                _driveFollowGps = false;
+                double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+                for (int i = 0; i < _activeRoute.PolylinePoints.Count; i++)
+                {
+                    GeoPoint p = _activeRoute.PolylinePoints[i];
+                    if (p.Lat < minLat) minLat = p.Lat;
+                    if (p.Lat > maxLat) maxLat = p.Lat;
+                    if (p.Lon < minLon) minLon = p.Lon;
+                    if (p.Lon > maxLon) maxLon = p.Lon;
+                }
+                _driveLat = (minLat + maxLat) * 0.5;
+                _driveLon = (minLon + maxLon) * 0.5;
+                double span = Math.Max(maxLat - minLat, maxLon - minLon);
+                int ovZoom = 13;
+                if (span > 4.0) ovZoom = 6;
+                else if (span > 2.0) ovZoom = 7;
+                else if (span > 1.0) ovZoom = 8;
+                else if (span > 0.5) ovZoom = 9;
+                else if (span > 0.25) ovZoom = 10;
+                else if (span > 0.12) ovZoom = 11;
+                else if (span > 0.05) ovZoom = 12;
+                else if (span > 0.02) ovZoom = 13;
+                else ovZoom = 14;
+                _driveZoom = ClampZoom(ovZoom);
+                await RenderDriveAsync();
+                return;
+            }
+
+            _driveOverviewActive = false;
+            _driveFollowGps = true;
             if (_lastGpsFix != null)
             {
                 _driveLat = _lastGpsFix.Lat;
                 _driveLon = _lastGpsFix.Lon;
+                if (_driveZoom < 17) _driveZoom = 17;
+                else if (_driveZoom == 17) _driveZoom = 18;
                 await RenderDriveAsync();
             }
             else
             {
                 await GpsEngine.StartAsync();
             }
+        }
+
+        private void UpdateBatteryAndClock()
+        {
+            try
+            {
+                string nowStr = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
+                if (DriveClockText != null) DriveClockText.Text = nowStr;
+                if (DrivePortClockText != null) DrivePortClockText.Text = nowStr;
+
+                BatteryReport report = Battery.AggregateBattery.GetReport();
+                if (report != null && report.FullChargeCapacityInMilliwattHours.HasValue && report.RemainingCapacityInMilliwattHours.HasValue)
+                {
+                    int full = report.FullChargeCapacityInMilliwattHours.Value;
+                    int rem = report.RemainingCapacityInMilliwattHours.Value;
+                    if (full > 0)
+                    {
+                        int pct = (int)Math.Round(100.0 * rem / full);
+                        if (pct < 0) pct = 0;
+                        if (pct > 100) pct = 100;
+                        bool charging = report.Status == Windows.System.Power.BatteryStatus.Charging;
+                        if (DriveBatteryText != null) DriveBatteryText.Text = charging ? (pct.ToString(CultureInfo.InvariantCulture) + "%+") : (pct.ToString(CultureInfo.InvariantCulture) + "%");
+                        if (DriveBatteryFill != null)
+                        {
+                            DriveBatteryFill.Width = Math.Max(1.0, Math.Round(14.0 * pct / 100.0));
+                            if (charging) DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x38, 0xBD, 0xF8));
+                            else if (pct <= 15) DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0xEF, 0x44, 0x44));
+                            else if (pct <= 25) DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0xF5, 0x9E, 0x0B));
+                            else DriveBatteryFill.Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x67, 0xC3, 0x2E));
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         private async void MapCompassBtn_Click(object sender, RoutedEventArgs e)
@@ -2010,6 +2152,7 @@ namespace HereNavigationSuite
                 SwitchActiveView("drive");
                 DriveTurnDistText.Text = "Calculating...";
                 DriveLandDistText.Text = "Routing...";
+                DriveLandBoxDistText.Text = "Routing...";
                 DriveTurnStreetText.Text = "Routing to " + _selectedPlace.Title;
                 DriveLandStreetText.Text = "Routing to " + _selectedPlace.Title;
             }
@@ -2216,10 +2359,12 @@ namespace HereNavigationSuite
 
                     DriveTurnArrowText.Text = arrow;
                     DriveLandArrowText.Text = arrow;
+                    DriveLandBoxArrowText.Text = arrow;
                     HudArrowText.Text = arrow;
 
                     DriveTurnDistText.Text = stepDist;
                     DriveLandDistText.Text = stepDist;
+                    DriveLandBoxDistText.Text = stepDist;
                     HudDistText.Text = stepDist;
 
                     DriveTurnStreetText.Text = st.Instruction;
@@ -2421,6 +2566,8 @@ namespace HereNavigationSuite
             LiveTileService.ClearToLogo();
             DriveTurnDistText.Text = "Ready";
             DriveLandDistText.Text = "Ready";
+            DriveLandBoxDistText.Text = "Ready";
+            DriveLandBoxArrowText.Text = "\u2191";
             DriveTurnStreetText.Text = "Navigation stopped";
             DriveLandStreetText.Text = "Navigation stopped";
             UpdateDriveHudAndTelemetry();

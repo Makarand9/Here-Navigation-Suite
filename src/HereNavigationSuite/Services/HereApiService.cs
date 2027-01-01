@@ -56,7 +56,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(14);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.6");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.7");
             return c;
         }
 
@@ -338,30 +338,30 @@ namespace HereNavigationSuite.Services
             if (cat == "fuel" || cat == "petrol" || cat == "gas")
             {
                 osmFilter = "[\"amenity\"=\"fuel\"]";
-                defaultLabel = "Petrol Pump / Fuel Station";
-                photonTerms = new string[] { "petrol pump", "fuel station", "Indian Oil", "HP petrol" };
+                defaultLabel = "Petrol Pump";
+                photonTerms = new string[] { "petrol pump", "fuel", "IndianOil", "HPCL", "Bharat Petroleum" };
             }
             else if (cat == "atm" || cat == "bank")
             {
                 osmFilter = "[\"amenity\"~\"^(atm|bank)$\"]";
                 defaultLabel = "ATM / Bank";
-                photonTerms = new string[] { "ATM", "bank" };
+                photonTerms = new string[] { "ATM", "SBI", "bank" };
             }
             else if (cat == "hospital" || cat == "clinic")
             {
                 osmFilter = "[\"amenity\"~\"^(hospital|clinic|doctors|pharmacy)$\"]";
                 defaultLabel = "Hospital / Clinic";
-                photonTerms = new string[] { "hospital", "clinic" };
+                photonTerms = new string[] { "hospital", "clinic", "pharmacy" };
             }
             else
             {
                 osmFilter = "[\"amenity\"~\"^(restaurant|fast_food|cafe|food_court)$\"]";
                 defaultLabel = "Restaurant / Food";
-                photonTerms = new string[] { "restaurant", "hotel food", "cafe" };
+                photonTerms = new string[] { "restaurant", "hotel", "dhaba", "cafe" };
             }
 
-            // 1. Primary: Overpass API real OSM tag query (finds EVERY petrol pump & ATM regardless of name!)
-            int[] radii = new int[] { 15000, 35000 };
+            // 1. Primary: Overpass API real OSM tag query — tight nearby radii (8km -> 22km) first!
+            int[] radii = new int[] { 8000, 22000 };
             string[] overpassHosts = new string[]
             {
                 "https://overpass-api.de/api/interpreter",
@@ -371,7 +371,7 @@ namespace HereNavigationSuite.Services
             foreach (int radius in radii)
             {
                 string ql = string.Format(CultureInfo.InvariantCulture,
-                    "[out:json][timeout:8];(node{0}(around:{1},{2:F5},{3:F5});way{0}(around:{1},{2:F5},{3:F5}););out center 18;",
+                    "[out:json][timeout:12];(node{0}(around:{1},{2:F5},{3:F5});way{0}(around:{1},{2:F5},{3:F5}););out center 18;",
                     osmFilter, radius, centerLat, centerLon);
 
                 bool gotOverpass = false;
@@ -479,7 +479,7 @@ namespace HereNavigationSuite.Services
                                 if (coords.Count < 2) continue;
                                 double lon = coords[0].GetNumber();
                                 double lat = coords[1].GetNumber();
-                                if (HaversineKm(centerLat, centerLon, lat, lon) > 80.0) continue;
+                                if (HaversineKm(centerLat, centerLon, lat, lon) > 25.0) continue;
 
                                 JsonObject props = f.GetNamedObject("properties");
                                 string name = SafeStr(props, "name", "");
@@ -506,6 +506,47 @@ namespace HereNavigationSuite.Services
                             }
                         }
                         if (list.Count >= 6) break;
+                    }
+                    catch { }
+                }
+            }
+
+            // 3. Tight Bounded Nominatim Fallback (22km box around user) if still < 3 nearby hits
+            if (list.Count < 3)
+            {
+                double d = 0.20;
+                string viewbox = string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4},{3:F4}",
+                    centerLon - d, centerLat + d, centerLon + d, centerLat - d);
+                foreach (string term in photonTerms)
+                {
+                    try
+                    {
+                        string nUrl = string.Format(CultureInfo.InvariantCulture,
+                            "https://nominatim.openstreetmap.org/search?q={0}&format=json&limit=8&bounded=1&viewbox={1}&accept-language={2}",
+                            Uri.EscapeDataString(term), viewbox, Uri.EscapeDataString(AppSettings.PreferredLanguage));
+                        string json = await Http.GetStringAsync(nUrl);
+                        JsonArray arr = JsonArray.Parse(json);
+                        foreach (var v in arr)
+                        {
+                            JsonObject o = v.GetObject();
+                            double lat = 0, lon = 0;
+                            if (!double.TryParse(SafeStr(o, "lat", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lat) ||
+                                !double.TryParse(SafeStr(o, "lon", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lon))
+                                continue;
+                            if (HaversineKm(centerLat, centerLon, lat, lon) > 25.0) continue;
+                            string disp = SafeStr(o, "display_name", defaultLabel);
+                            string shortTitle = disp.Contains(",") ? disp.Substring(0, disp.IndexOf(",")) : disp;
+                            bool dup = false;
+                            foreach (var exItem in list)
+                            {
+                                if (HaversineKm(exItem.Lat, exItem.Lon, lat, lon) < 0.15) { dup = true; break; }
+                            }
+                            if (!dup)
+                            {
+                                list.Add(new PlaceResult { Title = shortTitle, Address = disp, Lat = lat, Lon = lon, Category = cat });
+                            }
+                        }
+                        if (list.Count >= 5) break;
                     }
                     catch { }
                 }

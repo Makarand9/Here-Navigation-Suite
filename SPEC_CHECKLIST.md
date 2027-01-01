@@ -2,7 +2,7 @@
 
 **Repository:** `Makarand9/HERE-Navigation-Suite`  
 **Target OS:** Windows 10 Mobile (`MinVersion="10.0.10586.0"`, ARM32 — all supported W10M devices from 512 MB–4 GB RAM, `480x800` to `1440x2560`, including Lumia 1020 `10586` & Lumia 930 `15254.603`)  
-**Brand Identity:** 100% Pure HERE Navigation Suite (Zero MonoBeam branding) · **Modern 1 (Cyan Pointer Accent)** Logo (`#124191` Deep HERE Blue, `#38B5E6` Sky Cyan, `#000000` ClearBlack AMOLED, `#FFFFFF` Pure White, `#B80F0A` Overspeed Red)
+**Brand Identity:** 100% Pure HERE Navigation Suite (Zero legacy-app branding) · **Modern 1 (Cyan Pointer Accent)** Logo (`#124191` Deep HERE Blue, `#38B5E6` Sky Cyan, `#000000` ClearBlack AMOLED, `#FFFFFF` Pure White, `#B80F0A` Overspeed Red)
 
 ---
 
