@@ -1,0 +1,66 @@
+using System;
+using Windows.ApplicationModel;
+using Windows.ApplicationModel.Activation;
+using Windows.UI.Xaml;
+using Windows.UI.Xaml.Controls;
+using HereNavigationSuite.Core;
+
+namespace HereNavigationSuite
+{
+    sealed partial class App : Application
+    {
+        public App()
+        {
+            this.InitializeComponent();
+            this.Suspending += OnSuspending;
+            this.UnhandledException += OnUnhandledException;
+        }
+
+        private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+        {
+            try
+            {
+                DiagLog.Error("GLOBAL", "Unhandled exception intercepted: " + (e.Exception != null ? e.Exception.Message : e.Message));
+                e.Handled = true;
+            }
+            catch
+            {
+                e.Handled = true;
+            }
+        }
+
+        protected override void OnLaunched(LaunchActivatedEventArgs e)
+        {
+            MemoryAndBatteryGuard.Initialize();
+            DiagLog.Info("APP", "HERE Navigation Suite v0.0.1.0 launched.");
+
+            Frame rootFrame = Window.Current.Content as Frame;
+            if (rootFrame == null)
+            {
+                rootFrame = new Frame();
+                Window.Current.Content = rootFrame;
+            }
+
+            if (rootFrame.Content == null)
+            {
+                rootFrame.Navigate(typeof(MainPage), e.Arguments);
+            }
+            Window.Current.Activate();
+        }
+
+        private void OnSuspending(object sender, SuspendingEventArgs e)
+        {
+            var deferral = e.SuspendingOperation.GetDeferral();
+            try
+            {
+                DiagLog.Info("APP", "Suspending cleanly — releasing sensors and flushing logs.");
+                LiveTileService.UpdateModuleTile("HERE Navigation Suite", "Tap to resume navigation", "Idle");
+            }
+            catch { }
+            finally
+            {
+                deferral.Complete();
+            }
+        }
+    }
+}
