@@ -16,7 +16,7 @@
             </Grid.RowDefinitions>
 
             <!-- Compact Metro Brand Header -->
-            <Grid Grid.Row="0" Background="#124191" Padding="12,8,12,8">
+            <Border Grid.Row="0" Background="#124191" Padding="12,8,12,8"><Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -26,7 +26,7 @@
                     <TextBlock Text="NAVIGATION SUITE" FontSize="12" FontWeight="SemiBold" Foreground="#38B5E6" VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock x:Name="HeaderStatusText" Grid.Column="1" Text="v0.0.1" FontSize="11" Foreground="#D8E6FA" VerticalAlignment="Center" />
-            </Grid>
+            </Grid></Border>
 
             <Pivot x:Name="MainPivot" Grid.Row="1" SelectionChanged="MainPivot_SelectionChanged" Background="#000000">
 
@@ -133,7 +133,7 @@
                         </Border>
 
                         <!-- Bottom Metro App Bar -->
-                        <Grid VerticalAlignment="Bottom" Background="#000000" Padding="8,6,8,6">
+                        <Border VerticalAlignment="Bottom" Background="#000000" Padding="8,6,8,6"><Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -145,7 +145,7 @@
                                        FontSize="11" Foreground="#CBD5E1" VerticalAlignment="Center" HorizontalAlignment="Center" />
                             <Button Grid.Column="2" Content="PROVIDERS" Click="BtnCycleProvider_Click"
                                     Background="#124191" Foreground="#FFFFFF" Padding="10,6,10,6" FontSize="11" FontWeight="Bold" />
-                        </Grid>
+                        </Grid></Border>
                     </Grid>
                 </PivotItem>
 
@@ -160,7 +160,7 @@
                         </Grid.RowDefinitions>
 
                         <!-- Top Deep HERE Blue (#124191) Maneuver Banner -->
-                        <Grid Grid.Row="0" Background="#124191" Padding="12,10,12,10">
+                        <Border Grid.Row="0" Background="#124191" Padding="12,10,12,10"><Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -170,10 +170,10 @@
                                 <TextBlock x:Name="DriveDistText" Text="--" FontSize="26" FontWeight="Bold" Foreground="#FFFFFF" />
                                 <TextBlock x:Name="DriveInstructionText" Text="Search a place on Map and tap DRIVE+" FontSize="13" Foreground="#E0ECFF" TextWrapping="Wrap" />
                             </StackPanel>
-                        </Grid>
+                        </Grid></Border>
 
                         <!-- 6-Option Route Settings Bar + Start/Stop/OLED HUD -->
-                        <StackPanel Grid.Row="1" Background="#0D1117" Padding="10,8,10,8">
+                        <Border Grid.Row="1" Background="#0D1117" Padding="10,8,10,8"><StackPanel>
                             <Grid Margin="0,0,0,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -195,7 +195,7 @@
                                 <CheckBox x:Name="ChkAvoidMotorways" Grid.Column="1" Content="Highways" Checked="RouteOpt_Changed" Unchecked="RouteOpt_Changed" FontSize="11" />
                                 <CheckBox x:Name="ChkAvoidUnpaved" Grid.Column="2" Content="Unpaved" IsChecked="True" Checked="RouteOpt_Changed" Unchecked="RouteOpt_Changed" FontSize="11" />
                             </Grid>
-                        </StackPanel>
+                        </StackPanel></Border>
 
                         <!-- Active Turn-by-Turn Step List -->
                         <ListView x:Name="DriveStepsList" Grid.Row="2" Background="#000000" Padding="10,4,10,4">
@@ -212,7 +212,7 @@
                         </ListView>
 
                         <!-- Bottom Pure Black (#000000) Telemetry Strip with Dynamic Red (#B80F0A) Overspeed Cell -->
-                        <Grid Grid.Row="3" Background="#000000" BorderBrush="#1F2937" BorderThickness="0,1,0,0">
+                        <Border Grid.Row="3" Background="#000000" BorderBrush="#1F2937" BorderThickness="0,1,0,0"><Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
@@ -232,7 +232,7 @@
                                 <TextBlock x:Name="DriveEtaText" Text="-- min" FontSize="18" FontWeight="Bold" Foreground="#38B5E6" HorizontalAlignment="Center" />
                                 <TextBlock Text="ETA" FontSize="10" Foreground="#94A3B8" HorizontalAlignment="Center" />
                             </StackPanel>
-                        </Grid>
+                        </Grid></Border>
                     </Grid>
                 </PivotItem>
 
@@ -306,7 +306,7 @@
                                 <Button Grid.Column="0" Content="CHECK UPDATES" Click="BtnCheckUpdate_Click" Background="#124191" Foreground="#FFFFFF" HorizontalAlignment="Stretch" Margin="0,0,4,0" />
                                 <Button Grid.Column="1" Content="EXPORT LOG" Click="BtnExportLog_Click" Background="#1F2937" Foreground="#38B5E6" HorizontalAlignment="Stretch" Margin="4,0,0,0" />
                             </Grid>
-                            <TextBlock x:Name="UpdateStatusText" Text="Current version: v0.0.1.0" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,10" TextWrapping="Wrap" />
+                            <TextBlock x:Name="UpdateStatusText" Text="Current version: v0.0.1" FontSize="12" Foreground="#CBD5E1" Margin="0,0,0,10" TextWrapping="Wrap" />
 
                             <TextBlock Text="IN-APP DIAGNOSTIC LOG" FontSize="12" FontWeight="Bold" Foreground="#38B5E6" Margin="0,4,0,4" />
                             <Border Background="#05070A" BorderBrush="#1F2937" BorderThickness="1" Padding="8" Height="180">

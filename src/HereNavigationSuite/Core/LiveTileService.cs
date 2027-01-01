@@ -1,5 +1,4 @@
 using System;
-using System.Security;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
@@ -7,13 +6,24 @@ namespace HereNavigationSuite.Core
 {
     public static class LiveTileService
     {
+        private static string EscapeXml(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s
+                .Replace("&", "&amp;")
+                .Replace("<", "&lt;")
+                .Replace(">", "&gt;")
+                .Replace("\"", "&quot;")
+                .Replace("'", "&apos;");
+        }
+
         public static void UpdateModuleTile(string moduleTitle, string line1, string line2, int badgeNumber = 0)
         {
             try
             {
-                string safeTitle = SecurityElement.Escape(moduleTitle ?? "HERE Navigation Suite");
-                string safeL1 = SecurityElement.Escape(line1 ?? "");
-                string safeL2 = SecurityElement.Escape(line2 ?? "");
+                string safeTitle = EscapeXml(moduleTitle ?? "HERE Navigation Suite");
+                string safeL1 = EscapeXml(line1 ?? "");
+                string safeL2 = EscapeXml(line2 ?? "");
 
                 string tileXml =
                     "<tile>" +
@@ -39,7 +49,6 @@ namespace HereNavigationSuite.Core
                 var notification = new TileNotification(xmlDoc);
                 TileUpdateManager.CreateTileUpdaterForApplication().Update(notification);
 
-                // Update Lock Screen Badge count
                 if (badgeNumber > 0)
                 {
                     var badgeDoc = BadgeUpdateManager.GetTemplateContent(BadgeTemplateType.BadgeNumber);

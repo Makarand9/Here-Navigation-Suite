@@ -68,7 +68,20 @@
     </AppxManifest>
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Assets\*.png" />
+    <Content Include="Assets\BadgeLogo.scale-100.png" />
+    <Content Include="Assets\BadgeLogo.scale-200.png" />
+    <Content Include="Assets\SplashScreen.png" />
+    <Content Include="Assets\StoreLogo.png" />
+    <Content Include="Assets\Square44x44Logo.theme-dark.png" />
+    <Content Include="Assets\Square44x44Logo.theme-light.png" />
+    <Content Include="Assets\Square71x71Logo.theme-dark.png" />
+    <Content Include="Assets\Square71x71Logo.theme-light.png" />
+    <Content Include="Assets\Square150x150Logo.theme-dark.png" />
+    <Content Include="Assets\Square150x150Logo.theme-light.png" />
+    <Content Include="Assets\Wide310x150Logo.theme-dark.png" />
+    <Content Include="Assets\Wide310x150Logo.theme-light.png" />
+    <Content Include="Assets\Square310x310Logo.theme-dark.png" />
+    <Content Include="Assets\Square310x310Logo.theme-light.png" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml">
