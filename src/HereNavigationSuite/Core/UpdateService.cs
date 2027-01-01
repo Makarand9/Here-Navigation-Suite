@@ -18,7 +18,7 @@ namespace HereNavigationSuite.Core
 
     public static class UpdateService
     {
-        public const string CurrentVersion = "0.0.7";
+        public const string CurrentVersion = "0.0.9";
         public const string VersionJsonUrl =
             "https://github.com/Makarand9/HERE-Navigation-Suite/releases/latest/download/version.json";
 

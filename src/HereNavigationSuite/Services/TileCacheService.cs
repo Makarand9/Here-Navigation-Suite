@@ -25,7 +25,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(12);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.7");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.8");
             return c;
         }
 

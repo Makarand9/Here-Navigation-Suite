@@ -84,6 +84,10 @@
     <Content Include="Assets\StoreLogo.scale-200.png" />
     <Content Include="Assets\Wide310x150Logo.scale-100.png" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <Content Include="Assets\OrigThumbMap.png" />
+    <Content Include="Assets\OrigThumbSatellite.png" />
+    <Content Include="Assets\OrigThumbLiveSight.png" />
+    <Content Include="Assets\OrigLiveSightEyeTile.png" />
   </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Include="App.xaml">

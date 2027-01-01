@@ -20,6 +20,7 @@ namespace HereNavigationSuite.Services
     public class RouteStep
     {
         public string Instruction { get; set; }
+        public string RoadName { get; set; }
         public double DistanceMeters { get; set; }
         public string Action { get; set; }
         public int RoundaboutExit { get; set; }
@@ -56,7 +57,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(14);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.7");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.9");
             return c;
         }
 
@@ -88,6 +89,19 @@ namespace HereNavigationSuite.Services
 
         public static string FormatDistBadge(double km)
         {
+            string u = AppSettings.UnitsSystem;
+            if (u == "imperial_uk" || u == "imperial_us")
+            {
+                double miles = km * 0.621371;
+                if (miles < 0.25)
+                {
+                    if (u == "imperial_uk")
+                        return string.Format(CultureInfo.InvariantCulture, "{0} yd", Math.Max(10, ((int)Math.Round(km * 1093.61 / 10.0)) * 10));
+                    return string.Format(CultureInfo.InvariantCulture, "{0} ft", Math.Max(50, ((int)Math.Round(km * 3280.84 / 50.0)) * 50));
+                }
+                if (miles < 100.0) return string.Format(CultureInfo.InvariantCulture, "{0:F1} mi", miles);
+                return string.Format(CultureInfo.InvariantCulture, "{0:F0} mi", miles);
+            }
             if (km < 1.0) return string.Format(CultureInfo.InvariantCulture, "{0} m", Math.Max(10, ((int)Math.Round(km * 1000.0 / 10.0)) * 10));
             if (km < 100.0) return string.Format(CultureInfo.InvariantCulture, "{0:F1} km", km);
             return string.Format(CultureInfo.InvariantCulture, "{0:F0} km", km);
@@ -325,153 +339,192 @@ namespace HereNavigationSuite.Services
             };
         }
 
-        public static async Task<List<PlaceResult>> SearchAlongRouteAsync(string category, double centerLat, double centerLon)
+        public static async Task<List<PlaceResult>> SearchAlongRouteAsync(string category, double centerLat, double centerLon, List<double[]> routePoints = null)
         {
             var list = new List<PlaceResult>();
             if (string.IsNullOrWhiteSpace(category)) return list;
             string cat = category.Trim().ToLowerInvariant();
 
-            string osmFilter;
+            string tomTomQuery;
+            string hereCategoryId;
             string defaultLabel;
             string[] photonTerms;
+            string nominatimAmenity;
 
             if (cat == "fuel" || cat == "petrol" || cat == "gas")
             {
-                osmFilter = "[\"amenity\"=\"fuel\"]";
+                tomTomQuery = "petrol pump";
+                hereCategoryId = "700-7600-0116";
                 defaultLabel = "Petrol Pump";
-                photonTerms = new string[] { "petrol pump", "fuel", "IndianOil", "HPCL", "Bharat Petroleum" };
+                photonTerms = new string[] { "petrol", "fuel", "IndianOil" };
+                nominatimAmenity = "[fuel]";
             }
             else if (cat == "atm" || cat == "bank")
             {
-                osmFilter = "[\"amenity\"~\"^(atm|bank)$\"]";
+                tomTomQuery = "cash dispenser";
+                hereCategoryId = "700-7010-0108";
                 defaultLabel = "ATM / Bank";
-                photonTerms = new string[] { "ATM", "SBI", "bank" };
+                photonTerms = new string[] { "bank", "ATM" };
+                nominatimAmenity = "[atm]";
             }
             else if (cat == "hospital" || cat == "clinic")
             {
-                osmFilter = "[\"amenity\"~\"^(hospital|clinic|doctors|pharmacy)$\"]";
+                tomTomQuery = "hospital";
+                hereCategoryId = "800-8000-0159";
                 defaultLabel = "Hospital / Clinic";
-                photonTerms = new string[] { "hospital", "clinic", "pharmacy" };
+                photonTerms = new string[] { "hospital", "clinic" };
+                nominatimAmenity = "[hospital]";
             }
             else
             {
-                osmFilter = "[\"amenity\"~\"^(restaurant|fast_food|cafe|food_court)$\"]";
+                tomTomQuery = "restaurant";
+                hereCategoryId = "100-1000-0000";
                 defaultLabel = "Restaurant / Food";
-                photonTerms = new string[] { "restaurant", "hotel", "dhaba", "cafe" };
+                photonTerms = new string[] { "hotel", "restaurant", "cafe" };
+                nominatimAmenity = "[restaurant]";
             }
 
-            // 1. Primary: Overpass API real OSM tag query — tight nearby radii (8km -> 22km) first!
-            int[] radii = new int[] { 8000, 22000 };
-            string[] overpassHosts = new string[]
+            // Use route midpoint (~1/3 ahead) if actively navigating, else current center
+            double queryLat = centerLat;
+            double queryLon = centerLon;
+            if (routePoints != null && routePoints.Count >= 6)
             {
-                "https://overpass-api.de/api/interpreter",
-                "https://overpass.kumi.systems/api/interpreter"
-            };
-
-            foreach (int radius in radii)
-            {
-                string ql = string.Format(CultureInfo.InvariantCulture,
-                    "[out:json][timeout:12];(node{0}(around:{1},{2:F5},{3:F5});way{0}(around:{1},{2:F5},{3:F5}););out center 18;",
-                    osmFilter, radius, centerLat, centerLon);
-
-                bool gotOverpass = false;
-                foreach (string host in overpassHosts)
+                int idx = Math.Min(routePoints.Count - 1, Math.Max(1, routePoints.Count / 4));
+                if (routePoints[idx] != null && routePoints[idx].Length >= 2)
                 {
-                    try
+                    double dAnchor = HaversineKm(centerLat, centerLon, routePoints[idx][0], routePoints[idx][1]);
+                    if (dAnchor <= 20.0)
                     {
-                        string url = host + "?data=" + Uri.EscapeDataString(ql);
-                        string json = await Http.GetStringAsync(url);
-                        JsonObject root = JsonObject.Parse(json);
-                        if (root.ContainsKey("elements"))
-                        {
-                            foreach (var elVal in root.GetNamedArray("elements"))
-                            {
-                                JsonObject el = elVal.GetObject();
-                                double lat = 0, lon = 0;
-                                if (el.ContainsKey("lat") && el.ContainsKey("lon"))
-                                {
-                                    lat = el.GetNamedNumber("lat", 0);
-                                    lon = el.GetNamedNumber("lon", 0);
-                                }
-                                else if (el.ContainsKey("center"))
-                                {
-                                    JsonObject ctr = el.GetNamedObject("center");
-                                    lat = ctr.GetNamedNumber("lat", 0);
-                                    lon = ctr.GetNamedNumber("lon", 0);
-                                }
-                                if (Math.Abs(lat) < 0.0001 && Math.Abs(lon) < 0.0001) continue;
-
-                                string name = "";
-                                string brand = "";
-                                string oper = "";
-                                string street = "";
-                                string city = "";
-                                string amenity = cat;
-                                if (el.ContainsKey("tags"))
-                                {
-                                    JsonObject tags = el.GetNamedObject("tags");
-                                    name = SafeStr(tags, "name", "");
-                                    brand = SafeStr(tags, "brand", "");
-                                    oper = SafeStr(tags, "operator", "");
-                                    street = SafeStr(tags, "addr:street", "");
-                                    city = SafeStr(tags, "addr:city", "");
-                                    amenity = SafeStr(tags, "amenity", cat);
-                                }
-
-                                string title = !string.IsNullOrWhiteSpace(name) ? name
-                                    : (!string.IsNullOrWhiteSpace(brand) ? (brand + (cat == "fuel" ? " Petrol Pump" : ""))
-                                    : (!string.IsNullOrWhiteSpace(oper) ? (oper + (cat == "atm" ? " ATM" : "")) : defaultLabel));
-
-                                var parts = new List<string>();
-                                if (!string.IsNullOrWhiteSpace(brand) && !title.Contains(brand)) parts.Add(brand);
-                                if (!string.IsNullOrWhiteSpace(street)) parts.Add(street);
-                                if (!string.IsNullOrWhiteSpace(city)) parts.Add(city);
-                                if (parts.Count == 0) parts.Add(amenity.Replace("_", " "));
-
-                                bool dup = false;
-                                foreach (var exItem in list)
-                                {
-                                    if (HaversineKm(exItem.Lat, exItem.Lon, lat, lon) < 0.12) { dup = true; break; }
-                                }
-                                if (!dup)
-                                {
-                                    list.Add(new PlaceResult
-                                    {
-                                        Title = title,
-                                        Address = string.Join(", ", parts),
-                                        Lat = lat,
-                                        Lon = lon,
-                                        Category = cat
-                                    });
-                                }
-                            }
-                            gotOverpass = true;
-                            DiagLog.Info("POI", "Overpass (" + radius + "m) found " + list.Count + " " + cat + " POI(s)");
-                            break;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        DiagLog.Warn("POI", "Overpass host fallback: " + FormatEx(ex));
+                        queryLat = routePoints[idx][0];
+                        queryLon = routePoints[idx][1];
                     }
                 }
-                if (list.Count >= 3 || (!gotOverpass && radius == radii[0])) break;
             }
 
-            // 2. Fallback / Supplement via Photon Proximity Search with real-world local synonyms
+            // 1. Primary (Proven W10M Engine): TomTom Search v2 (radius=15000, categorySet=7397,7328 for ATM)
+            if (!string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+            {
+                try
+                {
+                    string ttUrl = (cat == "atm" || cat == "bank")
+                        ? string.Format(CultureInfo.InvariantCulture,
+                            "https://api.tomtom.com/search/2/categorySearch/cash%20dispenser.json?lat={0:F5}&lon={1:F5}&radius=15000&limit=12&categorySet=7397,7328&key={2}",
+                            queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()))
+                        : string.Format(CultureInfo.InvariantCulture,
+                            "https://api.tomtom.com/search/2/search/{0}.json?lat={1:F5}&lon={2:F5}&radius=15000&limit=12&key={3}",
+                            Uri.EscapeDataString(tomTomQuery), queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
+
+                    string json = await Http.GetStringAsync(ttUrl);
+                    JsonObject root;
+                    if (JsonObject.TryParse(json, out root) && root.ContainsKey("results"))
+                    {
+                        JsonArray arr = root.GetNamedArray("results");
+                        for (uint i = 0; i < arr.Count; i++)
+                        {
+                            JsonObject r = arr.GetObjectAt(i);
+                            if (!r.ContainsKey("position")) continue;
+                            JsonObject pos = r.GetNamedObject("position");
+                            double plat = pos.GetNamedNumber("lat", 0);
+                            double plon = pos.GetNamedNumber("lon", 0);
+                            if (Math.Abs(plat) < 0.0001 && Math.Abs(plon) < 0.0001) continue;
+
+                            string name = defaultLabel;
+                            if (r.ContainsKey("poi"))
+                            {
+                                string pName = SafeStr(r.GetNamedObject("poi"), "name", "");
+                                if (!string.IsNullOrWhiteSpace(pName)) name = pName;
+                            }
+                            string addr = "";
+                            if (r.ContainsKey("address"))
+                            {
+                                addr = SafeStr(r.GetNamedObject("address"), "freeformAddress", "");
+                            }
+                            if (string.IsNullOrWhiteSpace(addr)) addr = defaultLabel;
+
+                            bool dup = false;
+                            foreach (var exItem in list)
+                            {
+                                if (HaversineKm(exItem.Lat, exItem.Lon, plat, plon) < 0.10) { dup = true; break; }
+                            }
+                            if (!dup)
+                            {
+                                list.Add(new PlaceResult { Title = name, Address = addr, Lat = plat, Lon = plon, Category = cat });
+                            }
+                        }
+                        DiagLog.Info("POI", "TomTom Search v2 found " + list.Count + " " + cat + " POI(s)");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("POI", "TomTom Search v2 fallback: " + FormatEx(ex));
+                }
+            }
+
+            // 2. Primary 2: HERE Browse API v1 (when HERE API key is configured & within monthly quota)
+            if (list.Count < 4 && !string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Search"))
+            {
+                try
+                {
+                    string hUrl = string.Format(CultureInfo.InvariantCulture,
+                        "https://browse.search.hereapi.com/v1/browse?at={0:F5},{1:F5}&categories={2}&limit=12&lang={3}&apiKey={4}",
+                        queryLat, queryLon, Uri.EscapeDataString(hereCategoryId),
+                        Uri.EscapeDataString(AppSettings.PreferredLanguage),
+                        Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
+
+                    string json = await Http.GetStringAsync(hUrl);
+                    AppSettings.IncrementQuota("Search");
+                    JsonObject root;
+                    if (JsonObject.TryParse(json, out root) && root.ContainsKey("items"))
+                    {
+                        foreach (var itemVal in root.GetNamedArray("items"))
+                        {
+                            JsonObject item = itemVal.GetObject();
+                            if (!item.ContainsKey("position")) continue;
+                            JsonObject pos = item.GetNamedObject("position");
+                            double plat = pos.GetNamedNumber("lat", 0);
+                            double plon = pos.GetNamedNumber("lng", 0);
+                            if (Math.Abs(plat) < 0.0001 && Math.Abs(plon) < 0.0001) continue;
+
+                            string title = SafeStr(item, "title", defaultLabel);
+                            string addr = item.ContainsKey("address") ? SafeStr(item.GetNamedObject("address"), "label", defaultLabel) : defaultLabel;
+                            bool dup = false;
+                            foreach (var exItem in list)
+                            {
+                                if (HaversineKm(exItem.Lat, exItem.Lon, plat, plon) < 0.10) { dup = true; break; }
+                            }
+                            if (!dup)
+                            {
+                                list.Add(new PlaceResult { Title = title, Address = addr, Lat = plat, Lon = plon, Category = cat });
+                            }
+                        }
+                        DiagLog.Info("POI", "HERE Browse v1 found " + list.Count + " total " + cat + " POI(s)");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("POI", "HERE Browse v1 fallback: " + FormatEx(ex));
+                }
+            }
+
+            // 3. Zero-Key Open Fallback A: Photon with STRICT bbox= (never global un-bounded!)
             if (list.Count < 4)
             {
+                double dBox = 0.25;
+                string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4},{3:F4}",
+                    queryLon - dBox, queryLat - dBox, queryLon + dBox, queryLat + dBox);
+
                 foreach (string term in photonTerms)
                 {
                     try
                     {
                         string pUrl = string.Format(CultureInfo.InvariantCulture,
-                            "https://photon.komoot.io/api/?q={0}&lat={1:F4}&lon={2:F4}&limit=8",
-                            Uri.EscapeDataString(term), centerLat, centerLon);
+                            "https://photon.komoot.io/api/?q={0}&lat={1:F4}&lon={2:F4}&bbox={3}&limit=10",
+                            Uri.EscapeDataString(term), queryLat, queryLon, bbox);
                         string json = await Http.GetStringAsync(pUrl);
-                        JsonObject root = JsonObject.Parse(json);
-                        if (root.ContainsKey("features"))
+                        JsonObject root;
+                        if (JsonObject.TryParse(json, out root) && root.ContainsKey("features"))
                         {
+                            int added = 0;
                             foreach (var fVal in root.GetNamedArray("features"))
                             {
                                 JsonObject f = fVal.GetObject();
@@ -479,7 +532,7 @@ namespace HereNavigationSuite.Services
                                 if (coords.Count < 2) continue;
                                 double lon = coords[0].GetNumber();
                                 double lat = coords[1].GetNumber();
-                                if (HaversineKm(centerLat, centerLon, lat, lon) > 25.0) continue;
+                                if (HaversineKm(queryLat, queryLon, lat, lon) > 30.0) continue;
 
                                 JsonObject props = f.GetNamedObject("properties");
                                 string name = SafeStr(props, "name", "");
@@ -502,30 +555,36 @@ namespace HereNavigationSuite.Services
                                         Lon = lon,
                                         Category = cat
                                     });
+                                    added++;
                                 }
                             }
+                            DiagLog.Info("POI", "Photon bbox (" + term + ") added " + added + " hit(s)");
                         }
                         if (list.Count >= 6) break;
                     }
-                    catch { }
+                    catch (Exception ex)
+                    {
+                        DiagLog.Warn("POI", "Photon bbox (" + term + ") error: " + FormatEx(ex));
+                    }
                 }
             }
 
-            // 3. Tight Bounded Nominatim Fallback (22km box around user) if still < 3 nearby hits
-            if (list.Count < 3)
+            // 4. Zero-Key Open Fallback B: Single-Shot Bounded Nominatim [amenity] (1 request -> zero 429 throttle!)
+            if (list.Count < 4)
             {
-                double d = 0.20;
-                string viewbox = string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4},{3:F4}",
-                    centerLon - d, centerLat + d, centerLon + d, centerLat - d);
-                foreach (string term in photonTerms)
+                try
                 {
-                    try
+                    double d = 0.25;
+                    string viewbox = string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4},{3:F4}",
+                        queryLon - d, queryLat + d, queryLon + d, queryLat - d);
+                    string nUrl = string.Format(CultureInfo.InvariantCulture,
+                        "https://nominatim.openstreetmap.org/search?q={0}&format=json&limit=10&bounded=1&viewbox={1}&accept-language={2}",
+                        Uri.EscapeDataString(nominatimAmenity), viewbox, Uri.EscapeDataString(AppSettings.PreferredLanguage));
+                    string json = await Http.GetStringAsync(nUrl);
+                    JsonArray arr;
+                    if (JsonArray.TryParse(json, out arr))
                     {
-                        string nUrl = string.Format(CultureInfo.InvariantCulture,
-                            "https://nominatim.openstreetmap.org/search?q={0}&format=json&limit=8&bounded=1&viewbox={1}&accept-language={2}",
-                            Uri.EscapeDataString(term), viewbox, Uri.EscapeDataString(AppSettings.PreferredLanguage));
-                        string json = await Http.GetStringAsync(nUrl);
-                        JsonArray arr = JsonArray.Parse(json);
+                        int added = 0;
                         foreach (var v in arr)
                         {
                             JsonObject o = v.GetObject();
@@ -533,7 +592,7 @@ namespace HereNavigationSuite.Services
                             if (!double.TryParse(SafeStr(o, "lat", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lat) ||
                                 !double.TryParse(SafeStr(o, "lon", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lon))
                                 continue;
-                            if (HaversineKm(centerLat, centerLon, lat, lon) > 25.0) continue;
+                            if (HaversineKm(queryLat, queryLon, lat, lon) > 30.0) continue;
                             string disp = SafeStr(o, "display_name", defaultLabel);
                             string shortTitle = disp.Contains(",") ? disp.Substring(0, disp.IndexOf(",")) : disp;
                             bool dup = false;
@@ -544,11 +603,43 @@ namespace HereNavigationSuite.Services
                             if (!dup)
                             {
                                 list.Add(new PlaceResult { Title = shortTitle, Address = disp, Lat = lat, Lon = lon, Category = cat });
+                                added++;
                             }
                         }
-                        if (list.Count >= 5) break;
+                        DiagLog.Info("POI", "Nominatim single-shot " + nominatimAmenity + " added " + added + " hit(s)");
                     }
-                    catch { }
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("POI", "Nominatim single-shot error: " + FormatEx(ex));
+                }
+            }
+
+            // 5. Route-Corridor Detour Tagging (when actively navigating a route)
+            if (routePoints != null && routePoints.Count >= 2 && list.Count > 0)
+            {
+                int step = Math.Max(1, routePoints.Count / 60);
+                var sampled = new List<double[]>();
+                for (int i = 0; i < routePoints.Count; i += step)
+                {
+                    if (routePoints[i] != null && routePoints[i].Length >= 2) sampled.Add(routePoints[i]);
+                }
+                if (routePoints[routePoints.Count - 1] != null && routePoints[routePoints.Count - 1].Length >= 2)
+                    sampled.Add(routePoints[routePoints.Count - 1]);
+
+                foreach (var item in list)
+                {
+                    double bestKm = double.MaxValue;
+                    for (int si = 0; si < sampled.Count; si++)
+                    {
+                        double dKm = HaversineKm(item.Lat, item.Lon, sampled[si][0], sampled[si][1]);
+                        if (dKm < bestKm) bestKm = dKm;
+                    }
+                    if (bestKm <= 2.5)
+                    {
+                        int detourMin = Math.Max(1, (int)Math.Round((bestKm * 2000.0) / 550.0));
+                        item.Address = "+" + detourMin.ToString(CultureInfo.InvariantCulture) + " min detour · " + (item.Address ?? "");
+                    }
                 }
             }
 
@@ -572,8 +663,10 @@ namespace HereNavigationSuite.Services
         {
             double rawTotal = routeObj.GetNamedNumber("duration", 0);
             if (mode == "walk") return rawTotal * 1.04;
+            if (mode == "transit") return rawTotal * 1.45;
             if (mode == "bike") return rawTotal * 1.08;
 
+            bool isMoto = (mode == "motorcycle" || mode == "scooter");
             double adjusted = 0.0;
             try
             {
@@ -585,16 +678,17 @@ namespace HereNavigationSuite.Services
                         JsonObject st = stVal.GetObject();
                         double d = st.GetNamedNumber("distance", 0);
                         double dur = st.GetNamedNumber("duration", 0);
-                        // Short city/junction steps have real-world signal/traffic overhead (+30%);
-                        // long highway stretches (>8 km) stay closer to free-flow (+10%)
-                        double mult = d < 1200.0 ? 1.30 : (d < 8000.0 ? 1.20 : 1.10);
+                        // Two-wheelers filter urban congestion faster (+12% vs car +30%), highway stays ~1.08x
+                        double mult = isMoto
+                            ? (d < 1200.0 ? 1.12 : (d < 8000.0 ? 1.08 : 1.06))
+                            : (d < 1200.0 ? 1.30 : (d < 8000.0 ? 1.20 : 1.10));
                         adjusted += dur * mult;
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) { DiagLog.Warn("ROUTE", "Practical ETA step adjustment fallback: " + ex.Message); }
 
-            return adjusted > 1.0 ? adjusted : rawTotal * 1.18;
+            return adjusted > 1.0 ? adjusted : rawTotal * (isMoto ? 1.08 : 1.18);
         }
 
         public static async Task<List<RoutePlan>> CalculateRoutesAsync(double fromLat, double fromLon, double toLat, double toLon, string travelMode)
@@ -603,9 +697,16 @@ namespace HereNavigationSuite.Services
             string lang = AppSettings.PreferredLanguage;
             string mode = string.IsNullOrEmpty(travelMode) ? "car" : travelMode.ToLowerInvariant();
 
-            string hereMode = mode == "bike" ? "bicycle" : (mode == "walk" ? "pedestrian" : "car");
-            string osrmDeProfile = mode == "bike" ? "routed-bike/route/v1/driving" : (mode == "walk" ? "routed-foot/route/v1/driving" : "routed-car/route/v1/driving");
-            string osrmOrgProfile = mode == "bike" ? "cycling" : (mode == "walk" ? "foot" : "driving");
+            bool isMotoMode = (mode == "motorcycle" || mode == "scooter");
+            string hereMode = isMotoMode ? "scooter"
+                : (mode == "bike" ? "bicycle"
+                : (mode == "walk" ? "pedestrian"
+                : (mode == "transit" ? "bus" : "car")));
+            string osrmDeProfile = mode == "bike" ? "routed-bike/route/v1/driving"
+                : (mode == "walk" ? "routed-foot/route/v1/driving" : "routed-car/route/v1/driving");
+            string osrmOrgProfile = mode == "bike" ? "cycling"
+                : (mode == "walk" ? "foot" : "driving");
+            DiagLog.Info("ROUTE", "Calculating route mode=" + mode + " (HERE=" + hereMode + ", OSRM=" + osrmOrgProfile + ")");
 
             // 1. HERE Routing v8 if API key configured
             if (!string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Route"))
@@ -613,17 +714,21 @@ namespace HereNavigationSuite.Services
                 try
                 {
                     var avoids = new List<string>();
-                    if (mode == "car")
+                    if (mode == "car" || isMotoMode)
                     {
                         if (AppSettings.AvoidMotorways) avoids.Add("controlledAccessHighway");
                         if (AppSettings.AvoidTolls) avoids.Add("tollRoad");
                         if (AppSettings.AvoidFerries) avoids.Add("ferry");
                         if (AppSettings.AvoidTunnels) avoids.Add("tunnel");
                         if (AppSettings.AvoidUnpaved) avoids.Add("dirtRoad");
-                        if (AppSettings.AvoidMotorail) avoids.Add("carShuttleTrain");
+                        if (mode == "car" && AppSettings.AvoidMotorail) avoids.Add("carShuttleTrain");
                     }
 
                     string avoidParam = avoids.Count > 0 ? ("&avoid[features]=" + string.Join(",", avoids)) : "";
+                    if (isMotoMode && AppSettings.AvoidMotorways)
+                    {
+                        avoidParam += "&scooter[allowHighway]=false";
+                    }
                     string url = string.Format(CultureInfo.InvariantCulture,
                         "https://router.hereapi.com/v8/routes?transportMode={0}&routingMode={1}&alternatives=2&origin={2:F6},{3:F6}&destination={4:F6},{5:F6}&return=summary,actions,instructions&lang={6}{7}&apiKey={8}",
                         hereMode, AppSettings.RouteMode, fromLat, fromLon, toLat, toLon, Uri.EscapeDataString(lang), avoidParam,
@@ -656,10 +761,25 @@ namespace HereNavigationSuite.Services
                             foreach (var actVal in section.GetNamedArray("actions"))
                             {
                                 JsonObject a = actVal.GetObject();
+                                string hRoad = "";
+                                if (a.ContainsKey("nextRoad"))
+                                {
+                                    try
+                                    {
+                                        JsonObject nr = a.GetNamedObject("nextRoad");
+                                        if (nr.ContainsKey("name"))
+                                        {
+                                            JsonArray nArr = nr.GetNamedArray("name");
+                                            if (nArr.Count > 0) hRoad = SafeStr(nArr[0].GetObject(), "value", "");
+                                        }
+                                    }
+                                    catch { }
+                                }
                                 plan.Steps.Add(new RouteStep
                                 {
                                     Action = a.GetNamedString("action", "continue"),
                                     Instruction = a.GetNamedString("instruction", "Continue straight"),
+                                    RoadName = hRoad,
                                     DistanceMeters = a.GetNamedNumber("length", 0),
                                     RoundaboutExit = a.ContainsKey("exit") ? (int)a.GetNamedNumber("exit", 0) : 0,
                                     Lat = fromLat,
@@ -751,6 +871,7 @@ namespace HereNavigationSuite.Services
                                 {
                                     Action = (mType + " " + mod).Trim(),
                                     Instruction = text,
+                                    RoadName = road,
                                     DistanceMeters = st.GetNamedNumber("distance", 0),
                                     RoundaboutExit = man.ContainsKey("exit") ? (int)man.GetNamedNumber("exit", 0) : 0,
                                     Lat = mLat,

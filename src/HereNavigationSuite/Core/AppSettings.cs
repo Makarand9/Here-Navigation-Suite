@@ -109,6 +109,36 @@ namespace HereNavigationSuite.Core
             set { Local.Values["RouteMode"] = value ?? "fast"; }
         }
 
+        public static string UnitsSystem
+        {
+            get { return GetString("UnitsSystem", "metric"); }
+            set { Local.Values["UnitsSystem"] = string.IsNullOrWhiteSpace(value) ? "metric" : value.Trim(); }
+        }
+
+        public static bool UseAppOffline
+        {
+            get { return GetBool("UseAppOffline", false); }
+            set { Local.Values["UseAppOffline"] = value; }
+        }
+
+        public static bool UseMyLocation
+        {
+            get { return GetBool("UseMyLocation", true); }
+            set { Local.Values["UseMyLocation"] = value; }
+        }
+
+        public static bool ShowFavouritesOnMap
+        {
+            get { return GetBool("ShowFavouritesOnMap", true); }
+            set { Local.Values["ShowFavouritesOnMap"] = value; }
+        }
+
+        public static bool SyncFavouritesAuto
+        {
+            get { return GetBool("SyncFavouritesAuto", false); }
+            set { Local.Values["SyncFavouritesAuto"] = value; }
+        }
+
         public static string TravelMode
         {
             get { return GetString("TravelMode", "car"); }

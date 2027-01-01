@@ -8,7 +8,7 @@
   <Identity
     Name="HereNavigationSuite.W10M"
     Publisher="CN=HERE Navigation Suite"
-    Version="0.0.7.0" />
+    Version="0.0.9.0" />
 
   <mp:PhoneIdentity PhoneProductId="d8a4b2c1-7f31-4e92-8b5a-1c9d3e7f4a20" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
