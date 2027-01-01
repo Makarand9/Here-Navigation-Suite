@@ -22,7 +22,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(12);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.4");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.5");
             return c;
         }
 
@@ -35,6 +35,22 @@ namespace HereNavigationSuite.Services
         {
             string provider = string.IsNullOrEmpty(providerOverride) ? AppSettings.MapProvider : providerOverride;
             string lang = AppSettings.PreferredLanguage;
+            string feat = AppSettings.MapFeature;
+
+            // Feature-layer base map overrides (when not in satellite mode)
+            if (style != "satellite")
+            {
+                if (feat == "transit")
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "https://tileserver.memomaps.de/tilegen/{0}/{1}/{2}.png", z, x, y);
+                }
+                if (feat == "pedestrian")
+                {
+                    return string.Format(CultureInfo.InvariantCulture,
+                        "https://a.tile.opentopomap.org/{0}/{1}/{2}.png", z, x, y);
+                }
+            }
 
             // 1. HERE Raster Tile v3 — supports day, satellite, night natively
             if (provider == "HERE_V3" && !string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Tiles"))
@@ -62,8 +78,8 @@ namespace HereNavigationSuite.Services
                     tStyle, z, x, y, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
             }
 
-            // 3. Carto Zero-Key English — supports day (voyager) & night (dark_all); satellite uses Esri while keeping provider=CARTO_EN
-            if (provider == "CARTO_EN")
+            // 3. Esri EN (Free, zero-key, 100% W10M TLS 1.2 reliable English street map; also handles legacy CARTO_EN)
+            if (provider == "CARTO_EN" || provider == "ESRI_EN")
             {
                 if (style == "satellite")
                 {
@@ -71,15 +87,9 @@ namespace HereNavigationSuite.Services
                         "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{0}/{2}/{1}",
                         z, x, y);
                 }
-                if (style == "night")
-                {
-                    string darkLayer = AppSettings.ShowStreetLabels ? "dark_all" : "dark_nolabels";
-                    return string.Format(CultureInfo.InvariantCulture,
-                        "https://a.basemaps.cartocdn.com/{0}/{1}/{2}/{3}.png", darkLayer, z, x, y);
-                }
-                string voyagerLayer = AppSettings.ShowStreetLabels ? "voyager" : "voyager_nolabels";
                 return string.Format(CultureInfo.InvariantCulture,
-                    "https://a.basemaps.cartocdn.com/rastertiles/{0}/{1}/{2}/{3}.png", voyagerLayer, z, x, y);
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{0}/{2}/{1}",
+                    z, x, y);
             }
 
             // 4. Custom URL
@@ -91,7 +101,7 @@ namespace HereNavigationSuite.Services
                     .Replace("{y}", y.ToString(CultureInfo.InvariantCulture));
             }
 
-            // 5. OpenStreetMap (Default) — stays on OSM for day & night (UI applies dark tint for night); satellite uses Esri without changing provider
+            // 5. OpenStreetMap (Default) — satellite uses Esri World_Imagery without changing provider
             if (style == "satellite")
             {
                 return string.Format(CultureInfo.InvariantCulture,
@@ -102,12 +112,37 @@ namespace HereNavigationSuite.Services
                 "https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
         }
 
+        public static string BuildOverlayTileUrl(int z, int x, int y, string overlayKind)
+        {
+            if (overlayKind == "sat_roads")
+            {
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{0}/{2}/{1}",
+                    z, x, y);
+            }
+            if (overlayKind == "sat_labels")
+            {
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{0}/{2}/{1}",
+                    z, x, y);
+            }
+            if (overlayKind == "traffic" && !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+            {
+                return string.Format(CultureInfo.InvariantCulture,
+                    "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{0}/{1}/{2}.png?key={3}",
+                    z, x, y, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
+            }
+            return null;
+        }
+
         private static string GetCacheKey(int z, int x, int y, string style, string providerOverride = null)
         {
             string provider = string.IsNullOrEmpty(providerOverride) ? AppSettings.MapProvider : providerOverride;
             string lbl = AppSettings.ShowStreetLabels ? "L1" : "L0";
-            return string.Format(CultureInfo.InvariantCulture, "{0}_{1}_{2}_{3}_{4}_{5}",
-                provider, style, lbl, z, x, y);
+            string feat = (style != "satellite" && (AppSettings.MapFeature == "transit" || AppSettings.MapFeature == "pedestrian"))
+                ? AppSettings.MapFeature : "std";
+            return string.Format(CultureInfo.InvariantCulture, "{0}_{1}_{2}_{3}_{4}_{5}_{6}",
+                provider, style, feat, lbl, z, x, y);
         }
 
         public static BitmapImage TryGetMemoryTile(int z, int x, int y, string style)
@@ -142,6 +177,35 @@ namespace HereNavigationSuite.Services
         {
             MemCache.Clear();
             MemLru.Clear();
+        }
+
+        public static async Task<BitmapImage> GetOverlayTileImageAsync(int z, int x, int y, string overlayKind)
+        {
+            string url = BuildOverlayTileUrl(z, x, y, overlayKind);
+            if (string.IsNullOrEmpty(url)) return null;
+
+            string key = string.Format(CultureInfo.InvariantCulture, "OV_{0}_{1}_{2}_{3}", overlayKind, z, x, y);
+            BitmapImage memImg;
+            if (MemCache.TryGetValue(key, out memImg)) return memImg;
+
+            try
+            {
+                byte[] bytes = await Http.GetByteArrayAsync(url);
+                if (bytes == null || bytes.Length < 64) return null;
+                var bmp = new BitmapImage();
+                using (var ras = new InMemoryRandomAccessStream())
+                {
+                    await ras.WriteAsync(bytes.AsBuffer());
+                    ras.Seek(0);
+                    await bmp.SetSourceAsync(ras);
+                }
+                PutMemoryTile(key, bmp);
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         public static async Task<BitmapImage> GetTileImageAsync(int z, int x, int y, string style)
@@ -226,7 +290,7 @@ namespace HereNavigationSuite.Services
                 if (activeProvider != "OSM" && !FailedProvidersThisSession.Contains(activeProvider))
                 {
                     FailedProvidersThisSession.Add(activeProvider);
-                    DiagLog.Warn("TILE", string.Format("Provider {0} failed ({1}) — using OSM fallback for this session until provider/key is updated.", activeProvider, detail));
+                    DiagLog.Warn("TILE", string.Format("Provider {0} failed ({1}) — falling back to OSM.", activeProvider, detail));
                 }
 
                 if (activeProvider != "OSM")
@@ -248,57 +312,67 @@ namespace HereNavigationSuite.Services
                             return fbBytes;
                         }
                     }
-                    catch { }
+                    catch (Exception fbEx)
+                    {
+                        DiagLog.Warn("TILE", "OSM fallback failed " + z + "/" + x + "/" + y + ": " + fbEx.Message);
+                    }
                 }
             }
             return null;
         }
 
-        private static async Task WriteAtomicAsync(StorageFolder folder, string finalName, byte[] data)
+        private static async Task<StorageFolder> GetTilesFolderAsync()
+        {
+            return await ApplicationData.Current.LocalFolder.CreateFolderAsync("TilesCache", CreationCollisionOption.OpenIfExists);
+        }
+
+        private static async Task WriteAtomicAsync(StorageFolder folder, string fileName, byte[] data)
         {
             try
             {
-                string tmpName = finalName + ".tmp";
-                StorageFile tmp = await folder.CreateFileAsync(tmpName, CreationCollisionOption.ReplaceExisting);
-                await FileIO.WriteBytesAsync(tmp, data);
-                await tmp.RenameAsync(finalName, NameCollisionOption.ReplaceExisting);
+                StorageFile file = await folder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
+                await FileIO.WriteBytesAsync(file, data);
             }
             catch { }
         }
 
         public static async Task<Tuple<int, long>> GetCacheStatsAsync()
         {
-            StorageFolder folder = await GetTilesFolderAsync();
-            var files = await folder.GetFilesAsync();
-            long totalBytes = 0;
-            int count = 0;
-            foreach (StorageFile f in files)
+            try
             {
-                if (f.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                StorageFolder folder = await GetTilesFolderAsync();
+                var files = await folder.GetFilesAsync();
+                long total = 0;
+                foreach (StorageFile f in files)
                 {
                     var props = await f.GetBasicPropertiesAsync();
-                    totalBytes += (long)props.Size;
-                    count++;
+                    total += (long)props.Size;
                 }
+                return Tuple.Create(files.Count, total);
             }
-            return Tuple.Create(count, totalBytes);
+            catch
+            {
+                return Tuple.Create(0, 0L);
+            }
         }
 
         public static async Task ClearCacheAsync()
         {
             ClearMemoryCache();
-            StorageFolder folder = await GetTilesFolderAsync();
-            var files = await folder.GetFilesAsync();
-            foreach (StorageFile f in files)
+            try
             {
-                try { await f.DeleteAsync(); } catch { }
+                StorageFolder folder = await GetTilesFolderAsync();
+                var files = await folder.GetFilesAsync();
+                foreach (StorageFile f in files)
+                {
+                    await f.DeleteAsync(StorageDeleteOption.PermanentDelete);
+                }
+                DiagLog.Info("CACHE", "Cleared all cached tiles.");
             }
-            DiagLog.Info("CACHE", "Cleared all cached raw PNG tiles.");
-        }
-
-        private static async Task<StorageFolder> GetTilesFolderAsync()
-        {
-            return await ApplicationData.Current.LocalFolder.CreateFolderAsync("tile_cache", CreationCollisionOption.OpenIfExists);
+            catch (Exception ex)
+            {
+                DiagLog.Warn("CACHE", "Clear failed: " + ex.Message);
+            }
         }
     }
 }

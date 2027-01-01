@@ -66,6 +66,12 @@ namespace HereNavigationSuite.Core
             set { Local.Values["ShowTraffic"] = value; }
         }
 
+        public static string MapFeature
+        {
+            get { return GetString("MapFeature", "standard"); }
+            set { Local.Values["MapFeature"] = value ?? "standard"; }
+        }
+
         public static bool Drive3DMode
         {
             get { return GetBool("Drive3DMode", true); }

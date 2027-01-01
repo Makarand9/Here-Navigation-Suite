@@ -78,6 +78,11 @@ namespace HereNavigationSuite
             TomTomKeyBox.Text = AppSettings.TomTomApiKey;
             LangCodeBox.Text = AppSettings.PreferredLanguage;
             ChkStreetLabels.IsChecked = AppSettings.ShowStreetLabels;
+            string mf = AppSettings.MapFeature;
+            if (RadFeatStandard != null) RadFeatStandard.IsChecked = (mf == "standard" || string.IsNullOrEmpty(mf));
+            if (RadFeatPedestrian != null) RadFeatPedestrian.IsChecked = (mf == "pedestrian");
+            if (RadFeatTransit != null) RadFeatTransit.IsChecked = (mf == "transit");
+            if (RadFeatTraffic != null) RadFeatTraffic.IsChecked = (mf == "traffic");
 
             ChkAvoidMotorways.IsChecked = AppSettings.AvoidMotorways;
             ChkAvoidTolls.IsChecked = AppSettings.AvoidTolls;
@@ -135,10 +140,10 @@ namespace HereNavigationSuite
 
         private void UpdatePivotHeaderVisibility()
         {
-            if (_pivotHeaderClipper == null) return;
-            // Hide Pivot header completely on map (0) & drive+ (1) for 100% edge-to-edge WP8.1 fidelity
-            bool showHeader = (MainPivot.SelectedIndex >= 2);
-            _pivotHeaderClipper.Visibility = showHeader ? Visibility.Visible : Visibility.Collapsed;
+            if (_pivotHeaderClipper != null)
+            {
+                _pivotHeaderClipper.Visibility = Visibility.Visible;
+            }
         }
 
         private async void MainPivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -191,13 +196,13 @@ namespace HereNavigationSuite
             return 180.0 / Math.PI * Math.Atan(0.5 * (Math.Exp(n) - Math.Exp(-n)));
         }
 
-        private Point LatLonToViewport(double lat, double lon, double viewW, double viewH, double centerLat, double centerLon, int z)
+        private Point LatLonToViewport(double lat, double lon, double viewW, double viewH, double centerLat, double centerLon, int z, double anchorYRatio = 0.5)
         {
             double cwx = LonToWorldX(centerLon, z);
             double cwy = LatToWorldY(centerLat, z);
             double wx = LonToWorldX(lon, z);
             double wy = LatToWorldY(lat, z);
-            return new Point((viewW / 2.0) + (wx - cwx), (viewH / 2.0) + (wy - cwy));
+            return new Point((viewW / 2.0) + (wx - cwx), (viewH * anchorYRatio) + (wy - cwy));
         }
 
         // ==================== ZERO-FLICKER DUAL-LAYER MAP ENGINE ====================
@@ -236,8 +241,13 @@ namespace HereNavigationSuite
             MapTileTransform.TranslateY = 0;
             MapTileTransform.ScaleX = 1.0;
             MapTileTransform.ScaleY = 1.0;
+            MapOverlayTileTransform.TranslateX = 0;
+            MapOverlayTileTransform.TranslateY = 0;
+            MapOverlayTileTransform.ScaleX = 1.0;
+            MapOverlayTileTransform.ScaleY = 1.0;
             MapRouteTransform.TranslateX = 0;
             MapRouteTransform.TranslateY = 0;
+            MapOverlayTileCanvas.Children.Clear();
 
             double centerWx = LonToWorldX(_centerLon, _zoom);
             double centerWy = LatToWorldY(_centerLat, _zoom);
@@ -272,6 +282,32 @@ namespace HereNavigationSuite
                     {
                         tasks.Add(LoadSingleTileIntoImageAsync(img, _zoom, cx, cy, _mapStyle, epoch));
                     }
+
+                    // Overlay Layer 1: Satellite road + street/place labels (free Esri Reference layers)
+                    if (_mapStyle == "satellite" && AppSettings.ShowStreetLabels)
+                    {
+                        var roadImg = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
+                        Canvas.SetLeft(roadImg, left);
+                        Canvas.SetTop(roadImg, top);
+                        MapOverlayTileCanvas.Children.Add(roadImg);
+                        tasks.Add(LoadOverlayTileIntoImageAsync(roadImg, _zoom, cx, cy, "sat_roads", epoch));
+
+                        var lblImg = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
+                        Canvas.SetLeft(lblImg, left);
+                        Canvas.SetTop(lblImg, top);
+                        MapOverlayTileCanvas.Children.Add(lblImg);
+                        tasks.Add(LoadOverlayTileIntoImageAsync(lblImg, _zoom, cx, cy, "sat_labels", epoch));
+                    }
+
+                    // Overlay Layer 2: Live TomTom Traffic Flow
+                    if (AppSettings.MapFeature == "traffic" && !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+                    {
+                        var trImg = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
+                        Canvas.SetLeft(trImg, left);
+                        Canvas.SetTop(trImg, top);
+                        MapOverlayTileCanvas.Children.Add(trImg);
+                        tasks.Add(LoadOverlayTileIntoImageAsync(trImg, _zoom, cx, cy, "traffic", epoch));
+                    }
                 }
             }
 
@@ -295,6 +331,15 @@ namespace HereNavigationSuite
         private async Task LoadSingleTileIntoImageAsync(Image target, int z, int x, int y, string style, int epoch)
         {
             var bmp = await TileCacheService.GetTileImageAsync(z, x, y, style);
+            if (bmp != null && epoch == _renderEpoch)
+            {
+                target.Source = bmp;
+            }
+        }
+
+        private async Task LoadOverlayTileIntoImageAsync(Image target, int z, int x, int y, string overlayKind, int epoch)
+        {
+            var bmp = await TileCacheService.GetOverlayTileImageAsync(z, x, y, overlayKind);
             if (bmp != null && epoch == _renderEpoch)
             {
                 target.Source = bmp;
@@ -334,7 +379,7 @@ namespace HereNavigationSuite
             DrawRoutePolyline(MapRouteCanvas, w, h, _centerLat, _centerLon, _zoom);
         }
 
-        private void DrawRoutePolyline(Canvas targetCanvas, double w, double h, double cLat, double cLon, int z)
+        private void DrawRoutePolyline(Canvas targetCanvas, double w, double h, double cLat, double cLon, int z, double anchorYRatio = 0.5)
         {
             targetCanvas.Children.Clear();
             if (_activeRoute == null || !_activeRoute.Success || _activeRoute.PolylinePoints.Count < 2) return;
@@ -343,7 +388,7 @@ namespace HereNavigationSuite
             var innerPts = new PointCollection();
             foreach (double[] coord in _activeRoute.PolylinePoints)
             {
-                Point pt = LatLonToViewport(coord[0], coord[1], w, h, cLat, cLon, z);
+                Point pt = LatLonToViewport(coord[0], coord[1], w, h, cLat, cLon, z, anchorYRatio);
                 outerPts.Add(pt);
                 innerPts.Add(pt);
             }
@@ -396,6 +441,13 @@ namespace HereNavigationSuite
             MapTileTransform.TranslateX = _panAccumX;
             MapTileTransform.TranslateY = _panAccumY;
 
+            MapOverlayTileTransform.CenterX = cx;
+            MapOverlayTileTransform.CenterY = cy;
+            MapOverlayTileTransform.ScaleX = _pinchAccumScale;
+            MapOverlayTileTransform.ScaleY = _pinchAccumScale;
+            MapOverlayTileTransform.TranslateX = _panAccumX;
+            MapOverlayTileTransform.TranslateY = _panAccumY;
+
             MapRouteTransform.CenterX = cx;
             MapRouteTransform.CenterY = cy;
             MapRouteTransform.ScaleX = _pinchAccumScale;
@@ -411,17 +463,24 @@ namespace HereNavigationSuite
             double w = MapViewportGrid.ActualWidth;
             double h = MapViewportGrid.ActualHeight;
             if (w <= 10 || h <= 10) return;
+            double cx = w / 2.0;
+            double cy = h / 2.0;
+            double sc = _pinchAccumScale;
             if (GpsEngine.LastFix != null)
             {
                 Point p = LatLonToViewport(GpsEngine.LastFix.Lat, GpsEngine.LastFix.Lon, w, h, _centerLat, _centerLon, _zoom);
-                Canvas.SetLeft(GpsPointerRoot, p.X - 22 + MapTileTransform.TranslateX);
-                Canvas.SetTop(GpsPointerRoot, p.Y - 22 + MapTileTransform.TranslateY);
+                double sx = cx + (p.X - cx) * sc + MapTileTransform.TranslateX;
+                double sy = cy + (p.Y - cy) * sc + MapTileTransform.TranslateY;
+                Canvas.SetLeft(GpsPointerRoot, sx - 22);
+                Canvas.SetTop(GpsPointerRoot, sy - 22);
             }
             if (_selectedPlace != null)
             {
                 Point dp = LatLonToViewport(_selectedPlace.Lat, _selectedPlace.Lon, w, h, _centerLat, _centerLon, _zoom);
-                Canvas.SetLeft(DestPinRoot, dp.X - 14 + MapTileTransform.TranslateX);
-                Canvas.SetTop(DestPinRoot, dp.Y - 34 + MapTileTransform.TranslateY);
+                double sx = cx + (dp.X - cx) * sc + MapTileTransform.TranslateX;
+                double sy = cy + (dp.Y - cy) * sc + MapTileTransform.TranslateY;
+                Canvas.SetLeft(DestPinRoot, sx - 14);
+                Canvas.SetTop(DestPinRoot, sy - 34);
             }
         }
 
@@ -441,6 +500,8 @@ namespace HereNavigationSuite
             _pinchAccumScale = 1.0;
             MapTileTransform.ScaleX = 1.0;
             MapTileTransform.ScaleY = 1.0;
+            MapOverlayTileTransform.ScaleX = 1.0;
+            MapOverlayTileTransform.ScaleY = 1.0;
             MapRouteTransform.ScaleX = 1.0;
             MapRouteTransform.ScaleY = 1.0;
 
@@ -525,18 +586,16 @@ namespace HereNavigationSuite
 
         private void UpdateGpsLockVisuals()
         {
+            SolidColorBrush brush;
             if (GpsEngine.LastFix != null && _gpsFollow)
-            {
-                GpsLockCenterDot.Fill = new SolidColorBrush(Color.FromArgb(255, 34, 197, 94)); // Bright green GPS lock dot
-            }
+                brush = new SolidColorBrush(Color.FromArgb(255, 34, 197, 94));
             else if (GpsEngine.LastFix != null)
-            {
-                GpsLockCenterDot.Fill = new SolidColorBrush(Color.FromArgb(255, 56, 181, 230));
-            }
+                brush = new SolidColorBrush(Color.FromArgb(255, 56, 181, 230));
             else
-            {
-                GpsLockCenterDot.Fill = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
-            }
+                brush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
+
+            GpsLockCenterDot.Fill = brush;
+            if (DriveGpsLockDot != null) DriveGpsLockDot.Fill = brush;
         }
 
         private void LayersFloatBtn_Tapped(object sender, TappedRoutedEventArgs e)
@@ -589,7 +648,7 @@ namespace HereNavigationSuite
             TileStyleSatellite.BorderBrush = _mapStyle == "satellite" ? active : idle;
             TileStyleNight.BorderBrush = _mapStyle == "night" ? active : idle;
 
-            bool useOsmNightTint = (_mapStyle == "night" && AppSettings.MapProvider == "OSM");
+            bool useOsmNightTint = (_mapStyle == "night" && (AppSettings.MapProvider == "OSM" || AppSettings.MapProvider == "ESRI_EN" || AppSettings.MapProvider == "CARTO_EN"));
             if (MapNightTintOverlay != null)
             {
                 MapNightTintOverlay.Visibility = useOsmNightTint ? Visibility.Visible : Visibility.Collapsed;
@@ -606,7 +665,7 @@ namespace HereNavigationSuite
             var active = new SolidColorBrush(Color.FromArgb(255, 18, 65, 145));
             var idle = new SolidColorBrush(Colors.Transparent);
             if (BtnProviderOsm != null) BtnProviderOsm.Background = p == "OSM" ? active : idle;
-            if (BtnProviderCarto != null) BtnProviderCarto.Background = p == "CARTO_EN" ? active : idle;
+            if (BtnProviderCarto != null) BtnProviderCarto.Background = (p == "ESRI_EN" || p == "CARTO_EN") ? active : idle;
             if (BtnProviderTomTom != null) BtnProviderTomTom.Background = p == "TOMTOM" ? active : idle;
             if (BtnProviderHere != null) BtnProviderHere.Background = p == "HERE_V3" ? active : idle;
         }
@@ -621,21 +680,32 @@ namespace HereNavigationSuite
         private async void MapFeature_Changed(object sender, RoutedEventArgs e)
         {
             if (!_uiReady) return;
-            AppSettings.ShowTraffic = (RadFeatTraffic != null && RadFeatTraffic.IsChecked == true);
-            string mode = AppSettings.ShowTraffic ? "traffic" : ((RadFeatTransit != null && RadFeatTransit.IsChecked == true) ? "public transport" : "pedestrian");
+            string mode = "standard";
+            if (RadFeatPedestrian != null && RadFeatPedestrian.IsChecked == true) mode = "pedestrian";
+            else if (RadFeatTransit != null && RadFeatTransit.IsChecked == true) mode = "transit";
+            else if (RadFeatTraffic != null && RadFeatTraffic.IsChecked == true) mode = "traffic";
+
+            AppSettings.MapFeature = mode;
+            AppSettings.ShowTraffic = (mode == "traffic");
+            TileCacheService.ClearMemoryCache();
             DiagLog.Info("MAP", "Map feature layer set to: " + mode);
             RefreshQuotaAndRamUi();
+            if (mode == "traffic" && string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+            {
+                ActiveMapMetaText.Text = "Traffic needs your free TomTom API key in settings";
+            }
             await RenderMapTilesSmoothAsync(false);
         }
 
         private async void ProviderCarto_Click(object sender, RoutedEventArgs e)
         {
-            AppSettings.MapProvider = "CARTO_EN";
+            AppSettings.MapProvider = "ESRI_EN";
             TileCacheService.ResetProviderFailures();
+            TileCacheService.ClearMemoryCache();
             UpdateProviderSelectionVisuals();
             UpdateStyleSelectionVisuals();
             RefreshQuotaAndRamUi();
-            DiagLog.Info("PROVIDER", "Switched map provider to CARTO_EN (Zero-key English)");
+            DiagLog.Info("PROVIDER", "Switched map provider to ESRI_EN (Free English World Street Map)");
             MapOptionsOverlay.Visibility = Visibility.Collapsed;
             await RenderMapTilesSmoothAsync(false);
         }
@@ -791,6 +861,18 @@ namespace HereNavigationSuite
             UpdateMapOverlays();
         }
 
+        private void DismissPlaceCallout_Click(object sender, RoutedEventArgs e)
+        {
+            _selectedPlace = null;
+            PlaceCalloutPanel.Visibility = Visibility.Collapsed;
+            DestPinRoot.Visibility = Visibility.Collapsed;
+            if (!_isNavigating)
+            {
+                _activeRoute = null;
+                MapRouteCanvas.Children.Clear();
+            }
+        }
+
         private void SavePlace_Click(object sender, RoutedEventArgs e)
         {
             if (_selectedPlace == null) return;
@@ -861,14 +943,16 @@ namespace HereNavigationSuite
             double dLon = GpsEngine.LastFix != null ? GpsEngine.LastFix.Lon : _centerLon;
             int dz = _driveZoom;
 
+            const double driveAnchorY = 0.80;
             DriveTileCanvas.Children.Clear();
+            DriveOverlayTileCanvas.Children.Clear();
             double centerWx = LonToWorldX(dLon, dz);
             double centerWy = LatToWorldY(dLat, dz);
             int maxTile = (1 << dz) - 1;
             int minTx = Math.Max(0, (int)Math.Floor((centerWx - w / 2.0) / 256.0) - 1);
             int maxTx = Math.Min(maxTile, (int)Math.Floor((centerWx + w / 2.0) / 256.0) + 1);
-            int minTy = Math.Max(0, (int)Math.Floor((centerWy - h / 2.0) / 256.0) - 1);
-            int maxTy = Math.Min(maxTile, (int)Math.Floor((centerWy + h / 2.0) / 256.0) + 1);
+            int minTy = Math.Max(0, (int)Math.Floor((centerWy - h * driveAnchorY) / 256.0) - 1);
+            int maxTy = Math.Min(maxTile, (int)Math.Floor((centerWy + h * (1.0 - driveAnchorY)) / 256.0) + 1);
 
             for (int tx = minTx; tx <= maxTx; tx++)
             {
@@ -877,7 +961,7 @@ namespace HereNavigationSuite
                     int cx = tx;
                     int cy = ty;
                     double left = Math.Floor((cx * 256.0) - (centerWx - w / 2.0));
-                    double top = Math.Floor((cy * 256.0) - (centerWy - h / 2.0));
+                    double top = Math.Floor((cy * 256.0) - (centerWy - h * driveAnchorY));
                     var img = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
                     Canvas.SetLeft(img, left);
                     Canvas.SetTop(img, top);
@@ -889,16 +973,71 @@ namespace HereNavigationSuite
                     {
                         var ignore = LoadDriveTileAsync(img, dz, cx, cy, _mapStyle);
                     }
+
+                    if (_mapStyle == "satellite" && AppSettings.ShowStreetLabels)
+                    {
+                        var rImg = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
+                        Canvas.SetLeft(rImg, left);
+                        Canvas.SetTop(rImg, top);
+                        DriveOverlayTileCanvas.Children.Add(rImg);
+                        var ig1 = LoadDriveOverlayTileAsync(rImg, dz, cx, cy, "sat_roads");
+
+                        var lImg = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
+                        Canvas.SetLeft(lImg, left);
+                        Canvas.SetTop(lImg, top);
+                        DriveOverlayTileCanvas.Children.Add(lImg);
+                        var ig2 = LoadDriveOverlayTileAsync(lImg, dz, cx, cy, "sat_labels");
+                    }
+                    if (AppSettings.MapFeature == "traffic" && !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+                    {
+                        var tImg = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
+                        Canvas.SetLeft(tImg, left);
+                        Canvas.SetTop(tImg, top);
+                        DriveOverlayTileCanvas.Children.Add(tImg);
+                        var ig3 = LoadDriveOverlayTileAsync(tImg, dz, cx, cy, "traffic");
+                    }
                 }
             }
 
-            DrawRoutePolyline(DriveRouteCanvas, w, h, dLat, dLon, dz);
+            DrawRoutePolyline(DriveRouteCanvas, w, h, dLat, dLon, dz, driveAnchorY);
         }
 
         private async Task LoadDriveTileAsync(Image img, int z, int x, int y, string style)
         {
             var bmp = await TileCacheService.GetTileImageAsync(z, x, y, style);
             if (bmp != null) img.Source = bmp;
+        }
+
+        private async Task LoadDriveOverlayTileAsync(Image img, int z, int x, int y, string overlayKind)
+        {
+            var bmp = await TileCacheService.GetOverlayTileImageAsync(z, x, y, overlayKind);
+            if (bmp != null) img.Source = bmp;
+        }
+
+        private async void DriveGpsLocateBtn_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+            _gpsFollow = true;
+            UpdateGpsLockVisuals();
+            if (!GpsEngine.IsRunning)
+            {
+                await GpsEngine.StartAsync();
+            }
+            if (GpsEngine.LastFix != null)
+            {
+                _centerLat = GpsEngine.LastFix.Lat;
+                _centerLon = GpsEngine.LastFix.Lon;
+            }
+            await RenderDriveMapAsync();
+        }
+
+        private void DriveSearch_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            MainPivot.SelectedIndex = 0;
+            SearchOverlayPanel.Visibility = Visibility.Visible;
+            SearchBox.Focus(FocusState.Programmatic);
         }
 
         
