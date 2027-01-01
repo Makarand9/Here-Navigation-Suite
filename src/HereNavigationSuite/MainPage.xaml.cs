@@ -1676,7 +1676,7 @@ namespace HereNavigationSuite
             {
                 await Task.Delay(350, cts.Token);
                 if (cts.IsCancellationRequested) return;
-                SearchStatusText.Text = "Searching "" + q + ""...";
+                SearchStatusText.Text = "Searching \"" + q + "\"...";
                 double refLat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
                 double refLon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
                 var results = await HereApiService.SearchPlacesAsync(q, refLat, refLon);
