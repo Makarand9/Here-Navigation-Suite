@@ -1619,11 +1619,14 @@ namespace HereNavigationSuite
                 double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
                 for (int i = 0; i < _activeRoute.PolylinePoints.Count; i++)
                 {
-                    GeoPoint p = _activeRoute.PolylinePoints[i];
-                    if (p.Lat < minLat) minLat = p.Lat;
-                    if (p.Lat > maxLat) maxLat = p.Lat;
-                    if (p.Lon < minLon) minLon = p.Lon;
-                    if (p.Lon > maxLon) maxLon = p.Lon;
+                    double[] pt = _activeRoute.PolylinePoints[i];
+                    if (pt == null || pt.Length < 2) continue;
+                    double pLat = pt[0];
+                    double pLon = pt[1];
+                    if (pLat < minLat) minLat = pLat;
+                    if (pLat > maxLat) maxLat = pLat;
+                    if (pLon < minLon) minLon = pLon;
+                    if (pLon > maxLon) maxLon = pLon;
                 }
                 _driveLat = (minLat + maxLat) * 0.5;
                 _driveLon = (minLon + maxLon) * 0.5;
