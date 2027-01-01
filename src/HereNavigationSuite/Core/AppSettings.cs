@@ -103,6 +103,18 @@ namespace HereNavigationSuite.Core
             set { Local.Values["RouteMode"] = value ?? "fast"; }
         }
 
+        public static string TravelMode
+        {
+            get { return GetString("TravelMode", "car"); }
+            set { Local.Values["TravelMode"] = value ?? "car"; }
+        }
+
+        public static string RecentSearchesJson
+        {
+            get { return GetString("RecentSearchesJson", "[]"); }
+            set { Local.Values["RecentSearchesJson"] = value ?? "[]"; }
+        }
+
         public static int SpeedLimitToleranceKmh
         {
             get { return GetInt("SpeedLimitToleranceKmh", 5); }
@@ -117,7 +129,7 @@ namespace HereNavigationSuite.Core
 
         public static double LastLat { get { return GetDouble("LastLat", 19.0948); } set { Local.Values["LastLat"] = value; } }
         public static double LastLon { get { return GetDouble("LastLon", 74.7480); } set { Local.Values["LastLon"] = value; } }
-        public static int LastZoom { get { return GetInt("LastZoom", 13); } set { Local.Values["LastZoom"] = Math.Max(3, Math.Min(18, value)); } }
+        public static int LastZoom { get { return GetInt("LastZoom", 13); } set { Local.Values["LastZoom"] = Math.Max(3, Math.Min(19, value)); } }
 
         public static string CollectionsJson
         {

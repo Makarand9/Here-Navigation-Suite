@@ -23,12 +23,16 @@ namespace HereNavigationSuite.Services
         public double DistanceMeters { get; set; }
         public string Action { get; set; }
         public int RoundaboutExit { get; set; }
+        public double Lat { get; set; }
+        public double Lon { get; set; }
     }
 
     public class RoutePlan
     {
         public bool Success { get; set; }
         public string ProviderUsed { get; set; }
+        public string RouteLabel { get; set; }
+        public string TravelMode { get; set; }
         public double TotalDistanceMeters { get; set; }
         public double TotalDurationSeconds { get; set; }
         public List<RouteStep> Steps { get; set; }
@@ -39,6 +43,8 @@ namespace HereNavigationSuite.Services
         {
             Steps = new List<RouteStep>();
             PolylinePoints = new List<double[]>();
+            RouteLabel = "Fastest";
+            TravelMode = "car";
         }
     }
 
@@ -50,7 +56,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(15);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.2");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.5");
             return c;
         }
 
@@ -111,7 +117,7 @@ namespace HereNavigationSuite.Services
                 }
             }
 
-            // 2. Free OpenStreetMap Nominatim Fallback (localized labels)
+            // 2. Free OpenStreetMap Nominatim Fallback (localized labels + proximity bias)
             try
             {
                 string url = string.Format(CultureInfo.InvariantCulture,
@@ -144,10 +150,139 @@ namespace HereNavigationSuite.Services
             return list;
         }
 
+        public static async Task<PlaceResult> ReverseGeocodeAsync(double lat, double lon)
+        {
+            string lang = AppSettings.PreferredLanguage;
+
+            // 1. HERE RevGeocode v1 if key available
+            if (!string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Geocode"))
+            {
+                try
+                {
+                    string url = string.Format(CultureInfo.InvariantCulture,
+                        "https://revgeocode.search.hereapi.com/v1/revgeocode?at={0:F6},{1:F6}&lang={2}&limit=1&apiKey={3}",
+                        lat, lon, Uri.EscapeDataString(lang), Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
+                    string json = await Http.GetStringAsync(url);
+                    AppSettings.IncrementQuota("Geocode", 1);
+                    JsonObject root = JsonObject.Parse(json);
+                    if (root.ContainsKey("items"))
+                    {
+                        JsonArray items = root.GetNamedArray("items");
+                        if (items.Count > 0)
+                        {
+                            JsonObject it = items[0].GetObject();
+                            JsonObject addr = it.GetNamedObject("address");
+                            return new PlaceResult
+                            {
+                                Title = it.GetNamedString("title", string.Format(CultureInfo.InvariantCulture, "{0:F4}, {1:F4}", lat, lon)),
+                                Address = addr.GetNamedString("label", ""),
+                                Lat = lat,
+                                Lon = lon,
+                                Category = "HERE"
+                            };
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            // 2. OSM Nominatim Reverse Geocode
+            try
+            {
+                string url = string.Format(CultureInfo.InvariantCulture,
+                    "https://nominatim.openstreetmap.org/reverse?lat={0:F6}&lon={1:F6}&format=json&accept-language={2}",
+                    lat, lon, Uri.EscapeDataString(lang));
+                string json = await Http.GetStringAsync(url);
+                JsonObject o = JsonObject.Parse(json);
+                string disp = o.GetNamedString("display_name", "");
+                if (!string.IsNullOrWhiteSpace(disp))
+                {
+                    string shortTitle = disp.Contains(",") ? disp.Substring(0, disp.IndexOf(",")) : disp;
+                    return new PlaceResult
+                    {
+                        Title = shortTitle,
+                        Address = disp,
+                        Lat = lat,
+                        Lon = lon,
+                        Category = "Pin"
+                    };
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("REVGEO", "Reverse geocode failed: " + FormatEx(ex));
+            }
+
+            return new PlaceResult
+            {
+                Title = "Dropped Pin",
+                Address = string.Format(CultureInfo.InvariantCulture, "{0:F5}, {1:F5}", lat, lon),
+                Lat = lat,
+                Lon = lon,
+                Category = "Pin"
+            };
+        }
+
+        public static async Task<List<PlaceResult>> SearchAlongRouteAsync(string category, double centerLat, double centerLon)
+        {
+            var list = new List<PlaceResult>();
+            if (string.IsNullOrWhiteSpace(category)) return list;
+            string lang = AppSettings.PreferredLanguage;
+
+            // Search within ~0.18 deg (~20 km) bounding box around active position/route
+            double d = 0.18;
+            string viewbox = string.Format(CultureInfo.InvariantCulture, "{0:F4},{1:F4},{2:F4},{3:F4}",
+                centerLon - d, centerLat + d, centerLon + d, centerLat - d);
+
+            try
+            {
+                string url = string.Format(CultureInfo.InvariantCulture,
+                    "https://nominatim.openstreetmap.org/search?q={0}&format=json&limit=6&bounded=1&viewbox={1}&accept-language={2}",
+                    Uri.EscapeDataString(category.Trim()), viewbox, Uri.EscapeDataString(lang));
+                string json = await Http.GetStringAsync(url);
+                JsonArray arr = JsonArray.Parse(json);
+                foreach (var v in arr)
+                {
+                    JsonObject o = v.GetObject();
+                    double lat = double.Parse(o.GetNamedString("lat", "0"), CultureInfo.InvariantCulture);
+                    double lon = double.Parse(o.GetNamedString("lon", "0"), CultureInfo.InvariantCulture);
+                    string disp = o.GetNamedString("display_name", category);
+                    string shortTitle = disp.Contains(",") ? disp.Substring(0, disp.IndexOf(",")) : disp;
+                    list.Add(new PlaceResult
+                    {
+                        Title = shortTitle,
+                        Address = disp,
+                        Lat = lat,
+                        Lon = lon,
+                        Category = category
+                    });
+                }
+                DiagLog.Info("POI", "Search along route (" + category + ") found " + list.Count + " result(s).");
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("POI", "Search along route failed: " + FormatEx(ex));
+            }
+            return list;
+        }
+
         public static async Task<RoutePlan> CalculateRouteAsync(double fromLat, double fromLon, double toLat, double toLon)
         {
-            var plan = new RoutePlan();
+            var routes = await CalculateRoutesAsync(fromLat, fromLon, toLat, toLon, AppSettings.TravelMode);
+            if (routes != null && routes.Count > 0) return routes[0];
+            return new RoutePlan { Success = false, ErrorMessage = "No route found." };
+        }
+
+        public static async Task<List<RoutePlan>> CalculateRoutesAsync(double fromLat, double fromLon, double toLat, double toLon, string travelMode)
+        {
+            var results = new List<RoutePlan>();
             string lang = AppSettings.PreferredLanguage;
+            string mode = string.IsNullOrEmpty(travelMode) ? "car" : travelMode.ToLowerInvariant();
+
+            string hereMode = mode == "bike" ? "bicycle" : (mode == "walk" ? "pedestrian" : "car");
+            string osrmDeProfile = mode == "bike" ? "routed-bike/route/v1/driving" : (mode == "walk" ? "routed-foot/route/v1/driving" : "routed-car/route/v1/driving");
+            string osrmOrgProfile = mode == "bike" ? "cycling" : (mode == "walk" ? "foot" : "driving");
+            double practicalFactor = mode == "car" ? 1.12 : (mode == "bike" ? 1.05 : 1.0);
 
             // 1. Try HERE Routing v8 if API key present & under 85% cap
             if (!string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Route"))
@@ -155,17 +290,20 @@ namespace HereNavigationSuite.Services
                 try
                 {
                     var avoids = new List<string>();
-                    if (AppSettings.AvoidMotorways) avoids.Add("controlledAccessHighway");
-                    if (AppSettings.AvoidTolls) avoids.Add("tollRoad");
-                    if (AppSettings.AvoidFerries) avoids.Add("ferry");
-                    if (AppSettings.AvoidTunnels) avoids.Add("tunnel");
-                    if (AppSettings.AvoidUnpaved) avoids.Add("dirtRoad");
-                    if (AppSettings.AvoidMotorail) avoids.Add("carShuttleTrain");
+                    if (mode == "car")
+                    {
+                        if (AppSettings.AvoidMotorways) avoids.Add("controlledAccessHighway");
+                        if (AppSettings.AvoidTolls) avoids.Add("tollRoad");
+                        if (AppSettings.AvoidFerries) avoids.Add("ferry");
+                        if (AppSettings.AvoidTunnels) avoids.Add("tunnel");
+                        if (AppSettings.AvoidUnpaved) avoids.Add("dirtRoad");
+                        if (AppSettings.AvoidMotorail) avoids.Add("carShuttleTrain");
+                    }
 
                     string avoidParam = avoids.Count > 0 ? ("&avoid[features]=" + string.Join(",", avoids)) : "";
                     string url = string.Format(CultureInfo.InvariantCulture,
-                        "https://router.hereapi.com/v8/routes?transportMode=car&routingMode={0}&origin={1:F6},{2:F6}&destination={3:F6},{4:F6}&return=summary,actions,instructions&lang={5}{6}&apiKey={7}",
-                        AppSettings.RouteMode, fromLat, fromLon, toLat, toLon, Uri.EscapeDataString(lang), avoidParam,
+                        "https://router.hereapi.com/v8/routes?transportMode={0}&routingMode={1}&alternatives=2&origin={2:F6},{3:F6}&destination={4:F6},{5:F6}&return=summary,actions,instructions&lang={6}{7}&apiKey={8}",
+                        hereMode, AppSettings.RouteMode, fromLat, fromLon, toLat, toLon, Uri.EscapeDataString(lang), avoidParam,
                         Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
 
                     string json = await Http.GetStringAsync(url);
@@ -173,13 +311,21 @@ namespace HereNavigationSuite.Services
 
                     JsonObject root = JsonObject.Parse(json);
                     JsonArray routes = root.GetNamedArray("routes");
-                    if (routes.Count > 0)
+                    int idx = 0;
+                    foreach (var rVal in routes)
                     {
-                        JsonObject section = routes[0].GetObject().GetNamedArray("sections")[0].GetObject();
+                        idx++;
+                        JsonObject section = rVal.GetObject().GetNamedArray("sections")[0].GetObject();
                         JsonObject summary = section.GetNamedObject("summary");
-                        plan.TotalDistanceMeters = summary.GetNamedNumber("length", 0);
-                        plan.TotalDurationSeconds = summary.GetNamedNumber("duration", 0);
-                        plan.ProviderUsed = "HERE Routing v8";
+                        var plan = new RoutePlan
+                        {
+                            Success = true,
+                            ProviderUsed = "HERE Routing v8",
+                            RouteLabel = idx == 1 ? "Fastest" : ("Alt " + idx),
+                            TravelMode = mode,
+                            TotalDistanceMeters = summary.GetNamedNumber("length", 0),
+                            TotalDurationSeconds = summary.GetNamedNumber("duration", 0)
+                        };
                         plan.PolylinePoints.Add(new double[] { fromLat, fromLon });
                         plan.PolylinePoints.Add(new double[] { toLat, toLon });
 
@@ -193,13 +339,18 @@ namespace HereNavigationSuite.Services
                                     Action = a.GetNamedString("action", "continue"),
                                     Instruction = a.GetNamedString("instruction", "Continue straight"),
                                     DistanceMeters = a.GetNamedNumber("length", 0),
-                                    RoundaboutExit = a.ContainsKey("exit") ? (int)a.GetNamedNumber("exit", 0) : 0
+                                    RoundaboutExit = a.ContainsKey("exit") ? (int)a.GetNamedNumber("exit", 0) : 0,
+                                    Lat = fromLat,
+                                    Lon = fromLon
                                 });
                             }
                         }
-                        plan.Success = true;
-                        DiagLog.Info("ROUTE", string.Format("HERE v8 route ready: {0:F1} km, {1} steps.", plan.TotalDistanceMeters / 1000.0, plan.Steps.Count));
-                        return plan;
+                        results.Add(plan);
+                    }
+                    if (results.Count > 0)
+                    {
+                        DiagLog.Info("ROUTE", string.Format("HERE v8 returned {0} route(s) ({1}).", results.Count, mode));
+                        return results;
                     }
                 }
                 catch (Exception ex)
@@ -208,18 +359,18 @@ namespace HereNavigationSuite.Services
                 }
             }
 
-            // 2. Multi-endpoint OSRM Fallback (W10M TLS-safe chain with full GeoJSON route polyline!)
+            // 2. Multi-endpoint OSRM Fallback (with alternatives=true + full GeoJSON polyline + step Lat/Lon!)
             string[] osrmEndpoints = new string[]
             {
                 string.Format(CultureInfo.InvariantCulture,
-                    "https://routing.openstreetmap.de/routed-car/route/v1/driving/{0:F6},{1:F6};{2:F6},{3:F6}?overview=full&geometries=geojson&steps=true",
-                    fromLon, fromLat, toLon, toLat),
+                    "https://routing.openstreetmap.de/{0}/{1:F6},{2:F6};{3:F6},{4:F6}?overview=full&geometries=geojson&steps=true&alternatives=true",
+                    osrmDeProfile, fromLon, fromLat, toLon, toLat),
                 string.Format(CultureInfo.InvariantCulture,
-                    "https://router.project-osrm.org/route/v1/driving/{0:F6},{1:F6};{2:F6},{3:F6}?overview=full&geometries=geojson&steps=true",
-                    fromLon, fromLat, toLon, toLat),
+                    "https://router.project-osrm.org/route/v1/{0}/{1:F6},{2:F6};{3:F6},{4:F6}?overview=full&geometries=geojson&steps=true&alternatives=true",
+                    osrmOrgProfile, fromLon, fromLat, toLon, toLat),
                 string.Format(CultureInfo.InvariantCulture,
-                    "http://router.project-osrm.org/route/v1/driving/{0:F6},{1:F6};{2:F6},{3:F6}?overview=full&geometries=geojson&steps=true",
-                    fromLon, fromLat, toLon, toLat)
+                    "http://router.project-osrm.org/route/v1/{0}/{1:F6},{2:F6};{3:F6},{4:F6}?overview=full&geometries=geojson&steps=true&alternatives=true",
+                    osrmOrgProfile, fromLon, fromLat, toLon, toLat)
             };
 
             string lastErr = "";
@@ -227,18 +378,26 @@ namespace HereNavigationSuite.Services
             {
                 try
                 {
-                    DiagLog.Info("ROUTE", "Requesting " + (url.Contains("openstreetmap.de") ? "OSM.de OSRM" : (url.StartsWith("http://") ? "OSRM HTTP" : "OSRM HTTPS")));
+                    DiagLog.Info("ROUTE", "Requesting " + (url.Contains("openstreetmap.de") ? "OSM.de OSRM" : (url.StartsWith("http://") ? "OSRM HTTP" : "OSRM HTTPS")) + " (" + mode + ")");
                     string json = await Http.GetStringAsync(url);
                     JsonObject root = JsonObject.Parse(json);
                     JsonArray routes = root.GetNamedArray("routes");
-                    if (routes.Count > 0)
+                    int idx = 0;
+                    foreach (var rVal in routes)
                     {
-                        JsonObject r0 = routes[0].GetObject();
-                        plan.TotalDistanceMeters = r0.GetNamedNumber("distance", 0);
-                        plan.TotalDurationSeconds = r0.GetNamedNumber("duration", 0);
-                        plan.ProviderUsed = url.Contains("openstreetmap.de") ? "OSM.de Routing" : "OSRM Routing";
+                        if (idx >= 3) break;
+                        idx++;
+                        JsonObject r0 = rVal.GetObject();
+                        var plan = new RoutePlan
+                        {
+                            Success = true,
+                            ProviderUsed = url.Contains("openstreetmap.de") ? "OSM.de Routing" : "OSRM Routing",
+                            RouteLabel = idx == 1 ? "Fastest" : ("Alt " + idx),
+                            TravelMode = mode,
+                            TotalDistanceMeters = r0.GetNamedNumber("distance", 0),
+                            TotalDurationSeconds = r0.GetNamedNumber("duration", 0) * practicalFactor
+                        };
 
-                        // Parse full GeoJSON route geometry so Drive+ draws the blue route ribbon!
                         if (r0.ContainsKey("geometry"))
                         {
                             JsonObject geom = r0.GetNamedObject("geometry");
@@ -266,22 +425,38 @@ namespace HereNavigationSuite.Services
                                 string road = st.GetNamedString("name", "");
                                 string mType = man.GetNamedString("type", "continue");
                                 string mod = man.ContainsKey("modifier") ? man.GetNamedString("modifier", "") : "";
+                                double mLat = fromLat;
+                                double mLon = fromLon;
+                                if (man.ContainsKey("location"))
+                                {
+                                    JsonArray loc = man.GetNamedArray("location");
+                                    if (loc.Count >= 2)
+                                    {
+                                        mLon = loc[0].GetNumber();
+                                        mLat = loc[1].GetNumber();
+                                    }
+                                }
                                 string text = string.IsNullOrEmpty(road)
                                     ? (mType + " " + mod).Trim()
                                     : string.Format("{0} {1} onto {2}", mType, mod, road).Trim();
                                 plan.Steps.Add(new RouteStep
                                 {
-                                    Action = mType,
+                                    Action = (mType + " " + mod).Trim(),
                                     Instruction = text,
                                     DistanceMeters = st.GetNamedNumber("distance", 0),
-                                    RoundaboutExit = man.ContainsKey("exit") ? (int)man.GetNamedNumber("exit", 0) : 0
+                                    RoundaboutExit = man.ContainsKey("exit") ? (int)man.GetNamedNumber("exit", 0) : 0,
+                                    Lat = mLat,
+                                    Lon = mLon
                                 });
                             }
                         }
-                        plan.Success = true;
-                        DiagLog.Info("ROUTE", string.Format("{0} ready: {1:F1} km, {2} steps, {3} pts.",
-                            plan.ProviderUsed, plan.TotalDistanceMeters / 1000.0, plan.Steps.Count, plan.PolylinePoints.Count));
-                        return plan;
+                        results.Add(plan);
+                    }
+                    if (results.Count > 0)
+                    {
+                        DiagLog.Info("ROUTE", string.Format("{0} ready: {1} route(s), best {2:F1} km, {3} pts.",
+                            results[0].ProviderUsed, results.Count, results[0].TotalDistanceMeters / 1000.0, results[0].PolylinePoints.Count));
+                        return results;
                     }
                 }
                 catch (Exception ex)
@@ -291,9 +466,9 @@ namespace HereNavigationSuite.Services
                 }
             }
 
-            plan.ErrorMessage = lastErr;
             DiagLog.Error("ROUTE", "All routing endpoints failed: " + lastErr);
-            return plan;
+            results.Add(new RoutePlan { Success = false, ErrorMessage = lastErr });
+            return results;
         }
     }
 }

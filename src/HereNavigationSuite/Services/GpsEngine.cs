@@ -98,13 +98,20 @@ namespace HereNavigationSuite.Services
         {
             double lat = coord.Point.Position.Latitude;
             double lon = coord.Point.Position.Longitude;
-            if (double.IsNaN(lat) || double.IsNaN(lon)) return;
-            if (coord.Accuracy > 2500) return;
+            if (double.IsNaN(lat) || double.IsNaN(lon) || double.IsInfinity(lat) || double.IsInfinity(lon)) return;
+            double acc = (double.IsNaN(coord.Accuracy) || double.IsInfinity(coord.Accuracy)) ? 50.0 : coord.Accuracy;
+            if (acc > 2500) return;
 
-            double speedMs = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value)) ? coord.Speed.Value : 0.0;
-            double heading = (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && speedMs >= 1.2)
+            double speedMs = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value) && !double.IsInfinity(coord.Speed.Value)) ? coord.Speed.Value : 0.0;
+            double rawHeading = (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && !double.IsInfinity(coord.Heading.Value) && speedMs >= 1.2)
                 ? coord.Heading.Value
                 : (LastFix != null ? LastFix.Heading : 0.0);
+            double heading = rawHeading;
+            if (LastFix != null && speedMs >= 1.2)
+            {
+                double diff = ((rawHeading - LastFix.Heading + 540.0) % 360.0) - 180.0;
+                heading = (LastFix.Heading + diff * 0.45 + 360.0) % 360.0;
+            }
 
             var fix = new GpsFix
             {

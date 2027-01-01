@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
+using Windows.UI.Xaml.Media;
 using Windows.UI.Xaml.Media.Imaging;
 using HereNavigationSuite.Core;
 
@@ -14,7 +17,7 @@ namespace HereNavigationSuite.Services
     public static class TileCacheService
     {
         private static readonly HttpClient Http = CreateClient();
-        private static readonly Dictionary<string, BitmapImage> MemCache = new Dictionary<string, BitmapImage>();
+        private static readonly Dictionary<string, ImageSource> MemCache = new Dictionary<string, ImageSource>();
         private static readonly LinkedList<string> MemLru = new LinkedList<string>();
         private static readonly HashSet<string> FailedProvidersThisSession = new HashSet<string>();
 
@@ -29,6 +32,21 @@ namespace HereNavigationSuite.Services
         public static void ResetProviderFailures()
         {
             FailedProvidersThisSession.Clear();
+        }
+
+        private static bool NeedsSoftwareNightLut(string style, string provider)
+        {
+            if (style != "night") return false;
+            string feat = AppSettings.MapFeature;
+            // Feature layers (MemoMaps / OpenTopoMap) are light-only tiles, so always invert in night mode
+            if (feat == "transit" || feat == "pedestrian") return true;
+            // HERE v3 and TomTom serve native dark night tiles when their API keys are active
+            if (provider == "HERE_V3" && !string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Tiles"))
+                return false;
+            if (provider == "TOMTOM" && !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey))
+                return false;
+            // OSM, ESRI_EN, CARTO_EN, CUSTOM -> apply real per-pixel Dark Night LUT!
+            return true;
         }
 
         public static string BuildTileUrl(int z, int x, int y, string style, string providerOverride = null)
@@ -145,11 +163,11 @@ namespace HereNavigationSuite.Services
                 provider, style, feat, lbl, z, x, y);
         }
 
-        public static BitmapImage TryGetMemoryTile(int z, int x, int y, string style)
+        public static ImageSource TryGetMemoryTile(int z, int x, int y, string style)
         {
             string effective = FailedProvidersThisSession.Contains(AppSettings.MapProvider) ? "OSM" : AppSettings.MapProvider;
             string key = GetCacheKey(z, x, y, style, effective);
-            BitmapImage img;
+            ImageSource img;
             if (MemCache.TryGetValue(key, out img))
             {
                 return img;
@@ -157,7 +175,7 @@ namespace HereNavigationSuite.Services
             return null;
         }
 
-        private static void PutMemoryTile(string key, BitmapImage img)
+        private static void PutMemoryTile(string key, ImageSource img)
         {
             int cap = Math.Max(32, MemoryAndBatteryGuard.RecommendedInMemoryTileCap);
             if (!MemCache.ContainsKey(key))
@@ -179,13 +197,13 @@ namespace HereNavigationSuite.Services
             MemLru.Clear();
         }
 
-        public static async Task<BitmapImage> GetOverlayTileImageAsync(int z, int x, int y, string overlayKind)
+        public static async Task<ImageSource> GetOverlayTileImageAsync(int z, int x, int y, string overlayKind)
         {
             string url = BuildOverlayTileUrl(z, x, y, overlayKind);
             if (string.IsNullOrEmpty(url)) return null;
 
             string key = string.Format(CultureInfo.InvariantCulture, "OV_{0}_{1}_{2}_{3}", overlayKind, z, x, y);
-            BitmapImage memImg;
+            ImageSource memImg;
             if (MemCache.TryGetValue(key, out memImg)) return memImg;
 
             try
@@ -208,11 +226,72 @@ namespace HereNavigationSuite.Services
             }
         }
 
-        public static async Task<BitmapImage> GetTileImageAsync(int z, int x, int y, string style)
+        /// <summary>
+        /// Real per-pixel Dark Night LUT inversion (100% W10M 10586 compatible).
+        /// Converts bright OSM/Esri/Topo tiles into deep Nokia midnight (#0E1624) with glowing
+        /// cyan/blue roads and crisp white-silver street labels.
+        /// </summary>
+        private static async Task<ImageSource> DecodeWithNightLutAsync(byte[] imageBytes)
+        {
+            using (var ras = new InMemoryRandomAccessStream())
+            {
+                await ras.WriteAsync(imageBytes.AsBuffer());
+                ras.Seek(0);
+                BitmapDecoder decoder = await BitmapDecoder.CreateAsync(ras);
+                uint w = decoder.PixelWidth;
+                uint h = decoder.PixelHeight;
+                if (w == 0 || h == 0) return null;
+
+                PixelDataProvider px = await decoder.GetPixelDataAsync(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    new BitmapTransform(),
+                    ExifOrientationMode.IgnoreExifOrientation,
+                    ColorManagementMode.DoNotColorManage);
+
+                byte[] bgra = px.DetachPixelData();
+                for (int i = 0; i < bgra.Length; i += 4)
+                {
+                    int b = bgra[i];
+                    int g = bgra[i + 1];
+                    int r = bgra[i + 2];
+
+                    int invR = 255 - r;
+                    int invG = 255 - g;
+                    int invB = 255 - b;
+
+                    // Cool Nokia midnight-navy palette:
+                    // Bright land (~242) -> deep midnight (#0E1624)
+                    // Dark labels (~30) -> crisp ice-white (#DCE6F4)
+                    // Highways/roads -> glowing cyan-blue/steel accents
+                    int nr = (int)(invR * 0.84 + 8);
+                    int ng = (int)(invG * 0.90 + 14);
+                    int nb = (int)(invB * 1.04 + 22);
+
+                    if (nr < 0) nr = 0; else if (nr > 255) nr = 255;
+                    if (ng < 0) ng = 0; else if (ng > 255) ng = 255;
+                    if (nb < 0) nb = 0; else if (nb > 255) nb = 255;
+
+                    bgra[i] = (byte)nb;
+                    bgra[i + 1] = (byte)ng;
+                    bgra[i + 2] = (byte)nr;
+                }
+
+                var wb = new WriteableBitmap((int)w, (int)h);
+                using (Stream s = wb.PixelBuffer.AsStream())
+                {
+                    await s.WriteAsync(bgra, 0, bgra.Length);
+                }
+                wb.Invalidate();
+                return wb;
+            }
+        }
+
+        public static async Task<ImageSource> GetTileImageAsync(int z, int x, int y, string style)
         {
             string effective = FailedProvidersThisSession.Contains(AppSettings.MapProvider) ? "OSM" : AppSettings.MapProvider;
             string key = GetCacheKey(z, x, y, style, effective);
-            BitmapImage memImg;
+            ImageSource memImg;
             if (MemCache.TryGetValue(key, out memImg))
             {
                 return memImg;
@@ -221,18 +300,31 @@ namespace HereNavigationSuite.Services
             byte[] pngBytes = await GetRawTileBytesAsync(z, x, y, style, false);
             if (pngBytes == null || pngBytes.Length < 64) return null;
 
+            string finalProvider = FailedProvidersThisSession.Contains(AppSettings.MapProvider) ? "OSM" : AppSettings.MapProvider;
             try
             {
-                var bmp = new BitmapImage();
-                using (var ras = new InMemoryRandomAccessStream())
+                ImageSource decoded;
+                if (NeedsSoftwareNightLut(style, finalProvider))
                 {
-                    await ras.WriteAsync(pngBytes.AsBuffer());
-                    ras.Seek(0);
-                    await bmp.SetSourceAsync(ras);
+                    decoded = await DecodeWithNightLutAsync(pngBytes);
                 }
-                string finalProvider = FailedProvidersThisSession.Contains(AppSettings.MapProvider) ? "OSM" : AppSettings.MapProvider;
-                PutMemoryTile(GetCacheKey(z, x, y, style, finalProvider), bmp);
-                return bmp;
+                else
+                {
+                    var bmp = new BitmapImage();
+                    using (var ras = new InMemoryRandomAccessStream())
+                    {
+                        await ras.WriteAsync(pngBytes.AsBuffer());
+                        ras.Seek(0);
+                        await bmp.SetSourceAsync(ras);
+                    }
+                    decoded = bmp;
+                }
+
+                if (decoded != null)
+                {
+                    PutMemoryTile(GetCacheKey(z, x, y, style, finalProvider), decoded);
+                }
+                return decoded;
             }
             catch (Exception ex)
             {
@@ -259,7 +351,9 @@ namespace HereNavigationSuite.Services
         public static async Task<byte[]> GetRawTileBytesAsync(int z, int x, int y, string style, bool cacheOnly)
         {
             string activeProvider = FailedProvidersThisSession.Contains(AppSettings.MapProvider) ? "OSM" : AppSettings.MapProvider;
-            string fileName = GetCacheKey(z, x, y, style, activeProvider) + ".png";
+            // For software night LUT providers, reuse day cached bytes on disk so night mode works offline too!
+            string diskStyle = NeedsSoftwareNightLut(style, activeProvider) ? "day" : style;
+            string fileName = GetCacheKey(z, x, y, diskStyle, activeProvider) + ".png";
             StorageFolder folder = await GetTilesFolderAsync();
 
             byte[] cached = await TryReadCachedAsync(folder, fileName);
@@ -295,7 +389,8 @@ namespace HereNavigationSuite.Services
 
                 if (activeProvider != "OSM")
                 {
-                    string fbFile = GetCacheKey(z, x, y, style, "OSM") + ".png";
+                    string fbDiskStyle = NeedsSoftwareNightLut(style, "OSM") ? "day" : style;
+                    string fbFile = GetCacheKey(z, x, y, fbDiskStyle, "OSM") + ".png";
                     byte[] fbCached = await TryReadCachedAsync(folder, fbFile);
                     if (fbCached != null && fbCached.Length > 64) return fbCached;
 
