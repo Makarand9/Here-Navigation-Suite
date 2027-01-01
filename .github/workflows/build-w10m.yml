@@ -1,0 +1,126 @@
+name: Build W10M HERE Navigation Suite
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build-arm-appx:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Generate self-signed test certificate
+        shell: pwsh
+        run: |
+          $certDir = "src/HereNavigationSuite"
+          $pfxPath = "$certDir/HERE_Navigation_Suite_TemporaryKey.pfx"
+          $cerPath = "$certDir/HERE_Navigation_Suite.cer"
+          $pwd = ConvertTo-SecureString -String "HereNavSuite2027!" -Force -AsPlainText
+          $cert = New-SelfSignedCertificate `
+            -Type Custom `
+            -Subject "CN=HERE Navigation Suite" `
+            -KeyUsage DigitalSignature `
+            -FriendlyName "HERE Navigation Suite W10M" `
+            -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
+
+      - name: Restore NuGet packages
+        shell: pwsh
+        run: |
+          msbuild src/HereNavigationSuite/HereNavigationSuite.csproj /t:Restore /p:Configuration=Release /p:Platform=ARM
+
+      - name: Build ARM Release APPX (MinVersion 10.0.10586.0)
+        shell: pwsh
+        run: |
+          msbuild src/HereNavigationSuite/HereNavigationSuite.csproj `
+            /p:Configuration=Release `
+            /p:Platform=ARM `
+            /p:AppxBundle=Never `
+            /p:UapAppxPackageBuildMode=SideloadOnly `
+            /p:AppxPackageSigningEnabled=true `
+            /p:PackageCertificateKeyFile=HERE_Navigation_Suite_TemporaryKey.pfx `
+            /p:PackageCertificatePassword=HereNavSuite2027! `
+            /p:AppxPackageDir=AppPackages\ `
+            /v:minimal
+
+      - name: Prepare Release Artifacts and version.json
+        id: prep
+        shell: pwsh
+        run: |
+          $outDir = "release_out"
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          [xml]$manifest = Get-Content "src/HereNavigationSuite/Package.appxmanifest"
+          $ver4 = $manifest.Package.Identity.Version
+          $ver3 = ($ver4.Split('.')[0..2] -join '.')
+          $tag = "v$ver3"
+
+          $appx = Get-ChildItem -Path "src/HereNavigationSuite/AppPackages" -Recurse -Filter "*.appx" | Select-Object -First 1
+          if (-not $appx) { throw "No compiled .appx found!" }
+
+          $appxName = "HERE_Navigation_Suite_${ver3}_ARM.appx"
+          $cerName  = "HERE_Navigation_Suite.cer"
+          $zipName  = "HERE_Navigation_Suite_${ver3}_ARM_Bundle.zip"
+
+          Copy-Item $appx.FullName "$outDir/$appxName"
+          Copy-Item "src/HereNavigationSuite/HERE_Navigation_Suite.cer" "$outDir/$cerName"
+
+          $stageZip = "zip_stage"
+          New-Item -ItemType Directory -Force -Path $stageZip | Out-Null
+          Copy-Item "$outDir/$appxName" "$stageZip/"
+          Copy-Item "$outDir/$cerName" "$stageZip/"
+          $depDir = Join-Path $appx.DirectoryName "Dependencies\ARM"
+          if (Test-Path $depDir) {
+            Copy-Item -Recurse $depDir "$stageZip/Dependencies_ARM"
+          }
+          Compress-Archive -Path "$stageZip/*" -DestinationPath "$outDir/$zipName" -Force
+
+          $sha256 = (Get-FileHash "$outDir/$appxName" -Algorithm SHA256).Hash.ToLower()
+          $repo = $env:GITHUB_REPOSITORY
+          $downloadUrl = "https://github.com/$repo/releases/latest/download/$appxName"
+          $certUrl = "https://github.com/$repo/releases/latest/download/$cerName"
+          $releasedAt = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+          $verObj = [ordered]@{
+            version = $ver3
+            version4 = $ver4
+            versionCode = [int]$env:GITHUB_RUN_NUMBER
+            tag = $tag
+            downloadUrl = $downloadUrl
+            certUrl = $certUrl
+            sha256 = $sha256
+            notes = "HERE Navigation Suite W10M ARM32 v$ver3"
+            releasedAt = $releasedAt
+          }
+          $verObj | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 "$outDir/version.json"
+
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "VERSION=$ver3" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish Public GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prep.outputs.TAG }}
+          name: "HERE Navigation Suite v${{ steps.prep.outputs.VERSION }}"
+          body: |
+            Windows 10 Mobile (`10.0.10586.0`+ ARM32) build of **HERE Navigation Suite v${{ steps.prep.outputs.VERSION }}**.
+          make_latest: true
+          files: |
+            release_out/*.appx
+            release_out/*.cer
+            release_out/*.zip
+            release_out/version.json
