@@ -69,8 +69,8 @@ jobs:
           $ver3 = ($ver4.Split('.')[0..2] -join '.')
           $tag = "v$ver3"
 
-          $appx = Get-ChildItem -Path "src/HereNavigationSuite/AppPackages" -Recurse -Filter "*.appx" | Select-Object -First 1
-          if (-not $appx) { throw "No compiled .appx found!" }
+          $appx = Get-ChildItem -Path "src/HereNavigationSuite/AppPackages" -Recurse -Filter "HereNavigationSuite_*.appx" | Select-Object -First 1
+          if (-not $appx) { throw "No compiled HereNavigationSuite .appx found!" }
 
           $appxName = "HERE_Navigation_Suite_${ver3}_ARM.appx"
           $cerName  = "HERE_Navigation_Suite.cer"
