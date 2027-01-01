@@ -1,6 +1,7 @@
 using System;
 using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
+using Windows.UI.ViewManagement;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using HereNavigationSuite.Core;
@@ -31,12 +32,20 @@ namespace HereNavigationSuite
 
         protected override void OnLaunched(LaunchActivatedEventArgs e)
         {
+            try
+            {
+                // Hide system StatusBar cleanly in BOTH Portrait & Landscape (authentic WP8.1 HERE Maps/Drive+ full-screen)
+                ApplicationView.PreferredLaunchWindowingMode = ApplicationViewWindowingMode.FullScreen;
+                ApplicationView.GetForCurrentView().TryEnterFullScreenMode();
+            }
+            catch { }
+
             MemoryAndBatteryGuard.Initialize();
             if (!LiveTileService.IsNavigatingActive)
             {
                 LiveTileService.ClearToLogo();
             }
-            DiagLog.Info("APP", "HERE Navigation Suite v0.0.4.0 launched.");
+            DiagLog.Info("APP", "HERE Navigation Suite v" + UpdateService.CurrentVersion + " launched.");
 
             Frame rootFrame = Window.Current.Content as Frame;
             if (rootFrame == null)

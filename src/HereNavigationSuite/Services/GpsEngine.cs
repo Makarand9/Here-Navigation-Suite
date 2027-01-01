@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Windows.Devices.Geolocation;
+using Windows.Devices.Sensors;
 using HereNavigationSuite.Core;
 
 namespace HereNavigationSuite.Services
@@ -17,10 +18,14 @@ namespace HereNavigationSuite.Services
     public static class GpsEngine
     {
         private static Geolocator _locator;
+        private static Compass _compass;
+        private static double _smoothedCompass = 0.0;
         public static bool IsRunning { get; private set; }
         public static GpsFix LastFix { get; private set; }
+        public static double LastCompassHeading { get { return _smoothedCompass; } }
 
         public static event Action<GpsFix> FixUpdated;
+        public static event Action<double> CompassHeadingUpdated;
 
         public static async Task<string> StartAsync()
         {
@@ -45,22 +50,37 @@ namespace HereNavigationSuite.Services
                     _locator.PositionChanged += OnPositionChanged;
                 }
 
-                IsRunning = true;
-                DiagLog.Info("GPS", "High-accuracy 1 Hz GPS started.");
-
-                // Request an immediate first position fix (works indoors & outdoors)
+                // Wire live hardware Compass sensor (graceful no-op on compass-less devices)
                 try
                 {
-                    Geoposition pos = await _locator.GetGeopositionAsync(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(8));
-                    if (pos != null && pos.Coordinate != null)
+                    if (_compass == null)
                     {
-                        EmitCoordinate(pos.Coordinate);
+                        _compass = Compass.GetDefault();
+                        if (_compass != null)
+                        {
+                            _compass.ReportInterval = Math.Max(_compass.MinimumReportInterval, 120u);
+                            _compass.ReadingChanged += OnCompassReadingChanged;
+                        }
                     }
                 }
-                catch (Exception initEx)
+                catch { }
+
+                IsRunning = true;
+                DiagLog.Info("GPS", "High-accuracy 1 Hz GPS + Compass active.");
+
+                // Fast non-blocking initial fix (accepts recent cached OS fix up to 10m old within 2.5s -> zero 5s stall!)
+                Task.Run(async () =>
                 {
-                    DiagLog.Warn("GPS", "Initial fix pending: " + initEx.Message);
-                }
+                    try
+                    {
+                        Geoposition pos = await _locator.GetGeopositionAsync(TimeSpan.FromMinutes(10), TimeSpan.FromMilliseconds(2500));
+                        if (pos != null && pos.Coordinate != null)
+                        {
+                            EmitCoordinate(pos.Coordinate);
+                        }
+                    }
+                    catch { }
+                });
 
                 return "GPS active";
             }
@@ -78,8 +98,33 @@ namespace HereNavigationSuite.Services
                 _locator.PositionChanged -= OnPositionChanged;
                 _locator = null;
             }
+            if (_compass != null)
+            {
+                _compass.ReadingChanged -= OnCompassReadingChanged;
+                _compass = null;
+            }
             IsRunning = false;
-            DiagLog.Info("GPS", "GPS released to save battery.");
+            DiagLog.Info("GPS", "GPS & Compass released to save battery.");
+        }
+
+        private static void OnCompassReadingChanged(Compass sender, CompassReadingChangedEventArgs args)
+        {
+            try
+            {
+                if (args == null || args.Reading == null) return;
+                double raw = args.Reading.HeadingTrueNorth.HasValue
+                    ? args.Reading.HeadingTrueNorth.Value
+                    : args.Reading.HeadingMagneticNorth;
+                if (double.IsNaN(raw) || double.IsInfinity(raw)) return;
+
+                double diff = ((raw - _smoothedCompass + 540.0) % 360.0) - 180.0;
+                if (Math.Abs(diff) < 1.5) return;
+                _smoothedCompass = (_smoothedCompass + diff * 0.35 + 360.0) % 360.0;
+
+                var h = CompassHeadingUpdated;
+                if (h != null) h(_smoothedCompass);
+            }
+            catch { }
         }
 
         private static void OnPositionChanged(Geolocator sender, PositionChangedEventArgs args)
@@ -105,7 +150,7 @@ namespace HereNavigationSuite.Services
             double speedMs = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value) && !double.IsInfinity(coord.Speed.Value)) ? coord.Speed.Value : 0.0;
             double rawHeading = (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && !double.IsInfinity(coord.Heading.Value) && speedMs >= 1.2)
                 ? coord.Heading.Value
-                : (LastFix != null ? LastFix.Heading : 0.0);
+                : _smoothedCompass;
             double heading = rawHeading;
             if (LastFix != null && speedMs >= 1.2)
             {
@@ -118,7 +163,7 @@ namespace HereNavigationSuite.Services
                 Lat = lat,
                 Lon = lon,
                 SpeedKmh = Math.Max(0.0, speedMs * 3.6),
-                AccuracyMeters = coord.Accuracy,
+                AccuracyMeters = acc,
                 Heading = heading
             };
             LastFix = fix;

@@ -15,7 +15,7 @@
                 </VisualState>
                 <VisualState x:Name="LandscapeState">
                     <VisualState.StateTriggers>
-                        <AdaptiveTrigger MinWindowWidth="640" />
+                        <AdaptiveTrigger MinWindowWidth="500" />
                     </VisualState.StateTriggers>
                     <VisualState.Setters>
                         <!-- Landscape Drive+ Fused L-Shaped #1F4E79 Header + Left Sidebar (WP8.1 1:1) -->
@@ -70,14 +70,19 @@
                       PointerMoved="MapViewport_PointerMoved"
                       PointerReleased="MapViewport_PointerReleased"
                       PointerCanceled="MapViewport_PointerCanceled">
-                    <!-- 1. Base Tile Canvas -->
-                    <Canvas x:Name="MapTileCanvas" IsHitTestVisible="False" />
-                    <!-- 2. Overlay Tile Canvas (Satellite Roads + Labels + Traffic) -->
-                    <Canvas x:Name="MapOverlayTileCanvas" IsHitTestVisible="False" />
-                    <!-- 3. Route Polyline Canvas (Always ON TOP of Base + Satellite Labels!) -->
-                    <Canvas x:Name="MapRouteCanvas" IsHitTestVisible="False" />
-                    <!-- 4. GPS Blue/Green Halo + Pin Marker Canvas -->
-                    <Canvas x:Name="MapMarkerCanvas" IsHitTestVisible="False" />
+                    <Grid x:Name="MapTransformHost" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                        <Grid.RenderTransform>
+                            <CompositeTransform x:Name="MapLiveTransform" />
+                        </Grid.RenderTransform>
+                        <!-- 1. Base Tile Canvas -->
+                        <Canvas x:Name="MapTileCanvas" />
+                        <!-- 2. Overlay Tile Canvas (Satellite Roads + Labels + Traffic) -->
+                        <Canvas x:Name="MapOverlayTileCanvas" />
+                        <!-- 3. Route Polyline Canvas (Always ON TOP of Base + Satellite Labels!) -->
+                        <Canvas x:Name="MapRouteCanvas" />
+                        <!-- 4. GPS Blue/Green Halo + Pin Marker Canvas -->
+                        <Canvas x:Name="MapMarkerCanvas" />
+                    </Grid>
                 </Grid>
 
                 <!-- Floating Map Chrome Layer (hidden cleanly when MapOptions/Search/Collections open) -->
@@ -93,7 +98,10 @@
                             BorderThickness="0"
                             Click="MapCompassBtn_Click">
                         <Border Width="42" Height="42" CornerRadius="21" Background="#D8242830" BorderBrush="#DDFFFFFF" BorderThickness="1.8">
-                            <Grid>
+                            <Grid RenderTransformOrigin="0.5,0.5">
+                                <Grid.RenderTransform>
+                                    <RotateTransform x:Name="MapCompassNeedleRotate" Angle="0" />
+                                </Grid.RenderTransform>
                                 <Polygon Points="8,21 21,15 21,27" Fill="#E53935" />
                                 <Polygon Points="34,21 21,15 21,27" Fill="#B8C0CC" />
                                 <Ellipse Width="5" Height="5" Fill="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -203,7 +211,7 @@
                             Background="Transparent"
                             BorderThickness="0"
                             Click="MapGpsBtn_Click">
-                        <Border Width="42" Height="42" CornerRadius="21" Background="#E0242830" BorderBrush="#DDFFFFFF" BorderThickness="1.8">
+                        <Border x:Name="MapGpsBorder" Width="42" Height="42" CornerRadius="21" Background="#E0242830" BorderBrush="#DDFFFFFF" BorderThickness="1.8">
                             <Canvas Width="38" Height="38">
                                 <Ellipse Canvas.Left="10" Canvas.Top="6" Width="18" Height="18" Fill="#4CAF50" />
                                 <Polygon Points="11,17 27,17 19,32" Fill="#4CAF50" />
@@ -319,7 +327,7 @@
                             <!-- Features Radios (Single Clean Column) -->
                             <TextBlock Text="features" FontSize="13" Foreground="#A5B0BD" Margin="0,0,0,6" />
                             <RadioButton x:Name="FeatStandardRadio" GroupName="MapFeat" Content="standard" Foreground="#FFFFFF" FontSize="15" IsChecked="True" Checked="MapFeatureRadio_Checked" Tag="standard" />
-                            <RadioButton x:Name="FeatPedestrianRadio" GroupName="MapFeat" Content="pedestrian (topo)" Foreground="#FFFFFF" FontSize="15" Checked="MapFeatureRadio_Checked" Tag="pedestrian" />
+                            <RadioButton x:Name="FeatPedestrianRadio" GroupName="MapFeat" Content="pedestrian" Foreground="#FFFFFF" FontSize="15" Checked="MapFeatureRadio_Checked" Tag="pedestrian" />
                             <RadioButton x:Name="FeatTransitRadio" GroupName="MapFeat" Content="public transport" Foreground="#FFFFFF" FontSize="15" Checked="MapFeatureRadio_Checked" Tag="transit" />
                             <RadioButton x:Name="FeatTrafficRadio" GroupName="MapFeat" Content="traffic" Foreground="#FFFFFF" FontSize="15" Checked="MapFeatureRadio_Checked" Tag="traffic" />
 
@@ -350,26 +358,41 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
-                    <!-- Search Bar with Voice Mic + Go + Close -->
+                    <!-- Search Bar with Live Autocomplete + Clear + Voice Mic + Go + Close -->
                     <Grid Grid.Row="0" Margin="12,12,12,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="SearchInputBox"
                                  Grid.Column="0"
+                                 InputScope="Search"
                                  PlaceholderText="search places, streets, cities..."
                                  Background="#1A202A"
                                  Foreground="#FFFFFF"
                                  BorderBrush="#55FFFFFF"
                                  FontSize="15"
+                                 TextChanged="SearchInputBox_TextChanged"
                                  KeyDown="SearchInputBox_KeyDown" />
-                        <Button x:Name="MapVoiceSearchBtn"
+                        <Button x:Name="SearchClearBtn"
                                 Grid.Column="1"
-                                Width="42" Height="36"
-                                Margin="6,0,0,0"
+                                Visibility="Collapsed"
+                                Width="32" Height="36"
+                                Margin="4,0,0,0"
+                                Padding="0"
+                                Background="#263040"
+                                Foreground="#CCCCCC"
+                                BorderThickness="0"
+                                Click="SearchClearBtn_Click">
+                            <TextBlock Text="&#x2715;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="MapVoiceSearchBtn"
+                                Grid.Column="2"
+                                Width="40" Height="36"
+                                Margin="5,0,0,0"
                                 Padding="0"
                                 Background="#1F4E79"
                                 Foreground="#FFFFFF"
@@ -378,25 +401,25 @@
                             <SymbolIcon Symbol="Microphone" />
                         </Button>
                         <Button x:Name="SearchGoBtn"
-                                Grid.Column="2"
+                                Grid.Column="3"
                                 Content="go"
                                 Height="36"
-                                Margin="6,0,0,0"
-                                Padding="12,0"
+                                Margin="5,0,0,0"
+                                Padding="10,0"
                                 Background="#0078D7"
                                 Foreground="#FFFFFF"
                                 BorderThickness="0"
                                 Click="SearchGoBtn_Click" />
                         <Button x:Name="CloseSearchBtn"
-                                Grid.Column="3"
-                                Width="38" Height="36"
-                                Margin="6,0,0,0"
+                                Grid.Column="4"
+                                Width="36" Height="36"
+                                Margin="4,0,0,0"
                                 Padding="0"
                                 Background="Transparent"
                                 Foreground="#CCCCCC"
                                 BorderThickness="0"
                                 Click="CloseSearchBtn_Click">
-                            <TextBlock Text="&#x2715;" FontSize="17" />
+                            <TextBlock Text="&#x2190;" FontSize="18" />
                         </Button>
                     </Grid>
 
@@ -460,18 +483,27 @@
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
+                <!-- Classic WP8.1 Floating Expandable ••• Drawer (Overlays map cleanly without shrinking viewport!) -->
+                <Border x:Name="MapAppBarMenuDrawer"
+                        Visibility="Collapsed"
+                        VerticalAlignment="Bottom"
+                        HorizontalAlignment="Stretch"
+                        Canvas.ZIndex="40"
+                        Background="#F50A0A0A"
+                        BorderBrush="#2E2E2E"
+                        BorderThickness="0,1,0,0"
+                        Padding="18,8,18,6">
+                    <StackPanel>
+                        <Button Content="HERE Drive+" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="18" FontWeight="Light" Padding="4,8" Click="NavToDrive_Click" />
+                        <Button Content="offline maps &amp; bluetooth bridge" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="18" FontWeight="Light" Padding="4,8" Click="NavToOffline_Click" />
+                        <Button Content="settings &amp; diagnostics" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="18" FontWeight="Light" Padding="4,8" Click="NavToSettings_Click" />
+                        <Button Content="clear route" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#CCCCCC" FontSize="16" FontWeight="Light" Padding="4,6" Click="ClearRoute_Click" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
-            <!-- Pure #000000 WP8.1 Bottom App Bar + Expandable ••• Drawer -->
+            <!-- Pure #000000 WP8.1 Bottom App Bar -->
             <StackPanel Grid.Row="1" Background="#000000">
-                <!-- Classic WP8.1 Expandable Menu List above App Bar icons -->
-                <StackPanel x:Name="MapAppBarMenuDrawer" Visibility="Collapsed" Background="#0A0A0A" Padding="18,8,18,6" BorderBrush="#2A2A2A" BorderThickness="0,1,0,0">
-                    <Button Content="HERE Drive+" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="18" FontWeight="Light" Padding="4,8" Click="NavToDrive_Click" />
-                    <Button Content="offline maps &amp; bluetooth bridge" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="18" FontWeight="Light" Padding="4,8" Click="NavToOffline_Click" />
-                    <Button Content="settings &amp; diagnostics" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="18" FontWeight="Light" Padding="4,8" Click="NavToSettings_Click" />
-                    <Button Content="clear route" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#CCCCCC" FontSize="16" FontWeight="Light" Padding="4,6" Click="ClearRoute_Click" />
-                </StackPanel>
-
                 <!-- App Bar Icon Strip -->
                 <Grid Height="54" Background="#000000">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -526,7 +558,7 @@
             </Grid.RowDefinitions>
 
             <!-- PORTRAIT TOP GUIDANCE BANNER (Calm Nokia Slate-Navy #1F4E79) -->
-            <Grid x:Name="DrivePortraitHeader"
+            <Grid x:Name="DrivePortraitHeader" Canvas.ZIndex="10"
                   Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2"
                   Background="#1F4E79"
                   MinHeight="72"
@@ -550,7 +582,7 @@
             </Grid>
 
             <!-- LANDSCAPE FUSED L-SHAPED LEFT SIDEBAR -->
-            <Grid x:Name="DriveLandscapeSidebar"
+            <Grid x:Name="DriveLandscapeSidebar" Canvas.ZIndex="10"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0"
                   Visibility="Collapsed"
                   Background="#000000">
@@ -603,7 +635,7 @@
             </Grid>
 
             <!-- LANDSCAPE FUSED TOP STREET BAR (Col 1, Row 0) -->
-            <Grid x:Name="DriveLandscapeTopBar"
+            <Grid x:Name="DriveLandscapeTopBar" Canvas.ZIndex="10"
                   Grid.Row="0" Grid.Column="1"
                   Visibility="Collapsed"
                   Background="#1F4E79"
@@ -635,30 +667,21 @@
                       PointerMoved="DriveViewport_PointerMoved"
                       PointerReleased="DriveViewport_PointerReleased"
                       PointerCanceled="DriveViewport_PointerCanceled">
-                    <!-- 3D Perspective Container (CenterOfRotationY=0.80 matches Chevron Anchor!) -->
+                    <!-- 3D Perspective Container (Clipped cleanly to DriveMapViewport + 60 FPS GPU CompositeTransform!) -->
                     <Grid x:Name="DrivePerspectiveHost" IsHitTestVisible="False">
                         <Grid.Projection>
-                            <PlaneProjection x:Name="DrivePlaneProjection" RotationX="-46" CenterOfRotationX="0.5" CenterOfRotationY="0.80" />
+                            <PlaneProjection x:Name="DrivePlaneProjection" RotationX="-42" CenterOfRotationX="0.5" CenterOfRotationY="0.80" />
                         </Grid.Projection>
-                        <Canvas x:Name="DriveTileCanvas" />
-                        <Canvas x:Name="DriveOverlayTileCanvas" />
-                        <Canvas x:Name="DriveRouteCanvas" />
+                        <Grid x:Name="DriveTransformHost" RenderTransformOrigin="0.5,0.80">
+                            <Grid.RenderTransform>
+                                <CompositeTransform x:Name="DriveLiveTransform" />
+                            </Grid.RenderTransform>
+                            <Canvas x:Name="DriveTileCanvas" />
+                            <Canvas x:Name="DriveOverlayTileCanvas" />
+                            <Canvas x:Name="DriveRouteCanvas" />
+                        </Grid>
                     </Grid>
                 </Grid>
-
-                <!-- Soft Pale Sky-Blue 3D Horizon Fade (WP8.1 PDF Page 6) -->
-                <Border x:Name="DriveHorizonFade"
-                        VerticalAlignment="Top"
-                        Height="68"
-                        IsHitTestVisible="False">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
-                            <GradientStop x:Name="HorizonStop0" Color="#E0DCE9F7" Offset="0.0" />
-                            <GradientStop x:Name="HorizonStop1" Color="#66DCE9F7" Offset="0.55" />
-                            <GradientStop x:Name="HorizonStop2" Color="#00DCE9F7" Offset="1.0" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
 
                 <!-- Pixel-Exact 2-Tone Beveled Green Vehicle Chevron (Positioned at Y = 0.80 * H in code) -->
                 <Canvas x:Name="DriveChevronCanvas" IsHitTestVisible="False">
@@ -673,7 +696,7 @@
                 </Canvas>
 
                 <!-- Separate Translucent White + / - Zoom Buttons (Right Side, WP8.1 Style) -->
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
+                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,12,0">
                     <Button x:Name="DriveZoomInBtn" Width="44" Height="44" Padding="0" Margin="0,0,0,8" Background="Transparent" BorderThickness="0" Click="DriveZoomInBtn_Click">
                         <Border Width="42" Height="42" CornerRadius="21" Background="#E6FFFFFF" BorderBrush="#44000000" BorderThickness="1">
                             <TextBlock Text="+" FontSize="24" FontWeight="SemiBold" Foreground="#222222" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
@@ -726,7 +749,7 @@
             </Grid>
 
             <!-- PORTRAIT PURE WHITE CURRENT STREET STRIP -->
-            <Border x:Name="DriveStreetBar"
+            <Border x:Name="DriveStreetBar" Canvas.ZIndex="10"
                     Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2"
                     Background="#FFFFFF"
                     Padding="12,5">
@@ -741,7 +764,7 @@
             </Border>
 
             <!-- PORTRAIT BORDERLESS 3-COLUMN TELEMETRY BAR (Baseline-aligned across all columns) -->
-            <Grid x:Name="DriveTelemetryBar"
+            <Grid x:Name="DriveTelemetryBar" Canvas.ZIndex="10"
                   Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2"
                   Background="#000000"
                   Height="64"
@@ -793,7 +816,7 @@
             <!-- ================================================================= -->
             <!-- FULL-SPAN ZERO-CLIPPING DRIVE+ NAVIGATION OPTIONS DRAWER          -->
             <!-- ================================================================= -->
-            <Grid x:Name="DriveOptionsDrawer"
+            <Grid x:Name="DriveOptionsDrawer" Canvas.ZIndex="50"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
                   Visibility="Collapsed"
                   Background="#EE080B10">
@@ -812,8 +835,8 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="Drive2DBtn" Grid.Column="0" Content="2D map" HorizontalAlignment="Stretch" Margin="0,0,4,0" Padding="0,10" Background="#1D2736" Foreground="#FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1" Click="Drive2DBtn_Click" />
-                            <Button x:Name="Drive3DBtn" Grid.Column="1" Content="3D map" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,10" Background="#1F4E79" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="Drive3DBtn_Click" />
+                            <Button x:Name="Drive2DBtn" Grid.Column="0" Content="2D map" HorizontalAlignment="Stretch" Margin="0,0,4,0" Padding="0,7" Background="#1D2736" Foreground="#FFFFFF" BorderBrush="#66FFFFFF" BorderThickness="1" Click="Drive2DBtn_Click" />
+                            <Button x:Name="Drive3DBtn" Grid.Column="1" Content="3D map" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,7" Background="#1F4E79" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="Drive3DBtn_Click" />
                         </Grid>
 
                         <!-- START / STOP / HUD -->
@@ -823,9 +846,9 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button x:Name="DriveStartBtn" Grid.Column="0" Content="START" HorizontalAlignment="Stretch" Margin="0,0,4,0" Padding="0,10" Background="#0078D7" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold" Click="DriveStartBtn_Click" />
-                            <Button x:Name="DriveStopBtn" Grid.Column="1" Content="STOP" HorizontalAlignment="Stretch" Margin="2,0,2,0" Padding="0,10" Background="#C4161C" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold" Click="DriveStopBtn_Click" />
-                            <Button x:Name="DriveHudBtn" Grid.Column="2" Content="HUD" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,10" Background="#1A1E24" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1" FontWeight="SemiBold" Click="DriveHudBtn_Click" />
+                            <Button x:Name="DriveStartBtn" Grid.Column="0" Content="START" HorizontalAlignment="Stretch" Margin="0,0,4,0" Padding="0,7" Background="#0078D7" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold" Click="DriveStartBtn_Click" />
+                            <Button x:Name="DriveStopBtn" Grid.Column="1" Content="STOP" HorizontalAlignment="Stretch" Margin="2,0,2,0" Padding="0,7" Background="#C4161C" Foreground="#FFFFFF" BorderThickness="0" FontWeight="SemiBold" Click="DriveStopBtn_Click" />
+                            <Button x:Name="DriveHudBtn" Grid.Column="2" Content="HUD" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,7" Background="#1A1E24" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1" FontWeight="SemiBold" Click="DriveHudBtn_Click" />
                         </Grid>
 
                         <!-- Search / Voice / Travel Mode -->
@@ -838,7 +861,7 @@
                             <Button Grid.Column="1" Content="voice search" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,9" Background="#1F4E79" Foreground="#FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" Click="VoiceSearchBtn_Click" />
                         </Grid>
 
-                        <!-- Search Along Route (MonoBeam Engine) -->
+                        <!-- Search Along Route -->
                         <TextBlock Text="SEARCH ALONG ROUTE" FontSize="12" Foreground="#98A4B3" Margin="0,2,0,6" />
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
@@ -879,9 +902,9 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="HERE Maps" HorizontalAlignment="Stretch" Margin="0,0,4,0" Padding="0,10" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1" Click="NavToMap_Click" />
-                            <Button Grid.Column="1" Content="offline" HorizontalAlignment="Stretch" Margin="2,0,2,0" Padding="0,10" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#88FFFFFF" BorderThickness="1" Click="NavToOffline_Click" />
-                            <Button Grid.Column="2" Content="settings" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,10" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#88FFFFFF" BorderThickness="1" Click="NavToSettings_Click" />
+                            <Button Grid.Column="0" Content="HERE Maps" HorizontalAlignment="Stretch" Margin="0,0,4,0" Padding="0,7" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1" Click="NavToMap_Click" />
+                            <Button Grid.Column="1" Content="offline" HorizontalAlignment="Stretch" Margin="2,0,2,0" Padding="0,7" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#88FFFFFF" BorderThickness="1" Click="NavToOffline_Click" />
+                            <Button Grid.Column="2" Content="settings" HorizontalAlignment="Stretch" Margin="4,0,0,0" Padding="0,7" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#88FFFFFF" BorderThickness="1" Click="NavToSettings_Click" />
                         </Grid>
                     </StackPanel>
                 </ScrollViewer>
@@ -890,7 +913,7 @@
             <!-- ================================================================= -->
             <!-- AUTOMOTIVE WINDSHIELD HUD OVERLAY (Mirrored Pure Black OLED)      -->
             <!-- ================================================================= -->
-            <Grid x:Name="HudOverlay"
+            <Grid x:Name="HudOverlay" Canvas.ZIndex="60"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
                   Visibility="Collapsed"
                   Background="#000000"
@@ -950,8 +973,8 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="BridgeConnectBtn" Grid.Column="0" Content="connect bridge" HorizontalAlignment="Stretch" Margin="0,0,6,0" Padding="0,10" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1" Click="BridgeConnectBtn_Click" />
-                        <Button x:Name="BridgeDisconnectBtn" Grid.Column="1" Content="disconnect" HorizontalAlignment="Stretch" Margin="6,0,0,0" Padding="0,10" Background="Transparent" Foreground="#CCCCCC" BorderBrush="#66FFFFFF" BorderThickness="1" Click="BridgeDisconnectBtn_Click" />
+                        <Button x:Name="BridgeConnectBtn" Grid.Column="0" Content="connect bridge" HorizontalAlignment="Stretch" Margin="0,0,6,0" Padding="0,7" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1" Click="BridgeConnectBtn_Click" />
+                        <Button x:Name="BridgeDisconnectBtn" Grid.Column="1" Content="disconnect" HorizontalAlignment="Stretch" Margin="6,0,0,0" Padding="0,7" Background="Transparent" Foreground="#CCCCCC" BorderBrush="#66FFFFFF" BorderThickness="1" Click="BridgeDisconnectBtn_Click" />
                     </Grid>
                 </StackPanel>
             </ScrollViewer>
@@ -991,6 +1014,9 @@
                     <TextBlock Text="TomTom API key (optional, enables live traffic)" FontSize="14" Foreground="#A5B0BD" Margin="0,0,0,4" />
                     <TextBox x:Name="TomTomKeyBox" PlaceholderText="Paste TomTom API key..." Margin="0,0,0,10" />
 
+                    <TextBlock Text="Groq Whisper voice key (optional, free — full hardware-mic voice)" FontSize="14" Foreground="#A5B0BD" Margin="0,0,0,4" />
+                    <TextBox x:Name="GroqKeyBox" PlaceholderText="Paste gsk_... key (console.groq.com)..." Margin="0,0,0,10" />
+
                     <TextBlock Text="custom tile URL template" FontSize="14" Foreground="#A5B0BD" Margin="0,0,0,4" />
                     <TextBox x:Name="CustomTileUrlBox" PlaceholderText="https://tile.openstreetmap.org/{z}/{x}/{y}.png" Margin="0,0,0,10" />
 
@@ -1000,8 +1026,8 @@
                     <TextBlock x:Name="SettingsSavedText" Text="" FontSize="12" Foreground="#4AD66D" Margin="0,6,0,14" />
 
                     <TextBlock Text="app version &amp; updates" FontSize="18" FontWeight="Light" Foreground="#FFFFFF" Margin="0,6,0,4" />
-                    <TextBlock x:Name="VersionStatusText" Text="HERE Navigation Suite v0.0.5" FontSize="13" Foreground="#A5B0BD" Margin="0,0,0,8" TextWrapping="Wrap" />
-                    <Button x:Name="CheckUpdateBtn" Content="check GitHub releases" HorizontalAlignment="Stretch" Padding="0,10" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#88FFFFFF" BorderThickness="1" Margin="0,0,0,16" Click="CheckUpdateBtn_Click" />
+                    <TextBlock x:Name="VersionStatusText" Text="HERE Navigation Suite v0.0.6" FontSize="13" Foreground="#A5B0BD" Margin="0,0,0,8" TextWrapping="Wrap" />
+                    <Button x:Name="CheckUpdateBtn" Content="check GitHub releases" HorizontalAlignment="Stretch" Padding="0,7" Background="Transparent" Foreground="#FFFFFF" BorderBrush="#88FFFFFF" BorderThickness="1" Margin="0,0,0,16" Click="CheckUpdateBtn_Click" />
 
                     <TextBlock Text="diagnostics log" FontSize="18" FontWeight="Light" Foreground="#FFFFFF" Margin="0,4,0,6" />
                     <Button x:Name="RefreshLogBtn" Content="refresh log" Padding="12,6" Margin="0,0,0,8" Background="#202833" Foreground="#FFFFFF" BorderBrush="#55FFFFFF" BorderThickness="1" Click="RefreshLogBtn_Click" />

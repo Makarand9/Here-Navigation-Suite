@@ -31,6 +31,12 @@ namespace HereNavigationSuite.Core
             set { Local.Values["TomTomApiKey"] = (value ?? "").Trim(); }
         }
 
+        public static string GroqApiKey
+        {
+            get { return GetString("GroqApiKey", ""); }
+            set { Local.Values["GroqApiKey"] = (value ?? "").Trim(); }
+        }
+
         /// <summary>
         /// Defaults to OSM (proven zero-key working on W10M) so first launch never shows a blank screen.
         /// Never silently switches provider when changing day/satellite/night map layers.

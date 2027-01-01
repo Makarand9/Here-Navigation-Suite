@@ -25,7 +25,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(12);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.5");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.6");
             return c;
         }
 
@@ -65,8 +65,9 @@ namespace HereNavigationSuite.Services
                 }
                 if (feat == "pedestrian")
                 {
+                    // Clean modern street & footpath detail (replaces outdated barebone OpenTopoMap)
                     return string.Format(CultureInfo.InvariantCulture,
-                        "https://a.tile.opentopomap.org/{0}/{1}/{2}.png", z, x, y);
+                        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{0}/{2}/{1}", z, x, y);
                 }
             }
 
