@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Extract ZIP, set v0.0.1, and commit
+      - name: Extract ZIP and commit
         run: |
           shopt -s nullglob
           for z in *.zip; do
@@ -25,20 +25,16 @@ jobs:
             unzip -o "$z" -d . -x ".github/workflows/*"
             rm -f "$z"
           done
-          # Lock initial version strictly to 0.0.1 / 0.0.1.0
-          for f in src/HereNavigationSuite/Package.appxmanifest \
-                   src/HereNavigationSuite/Properties/AssemblyInfo.cs \
-                   src/HereNavigationSuite/Core/UpdateService.cs \
-                   src/HereNavigationSuite/App.xaml.cs \
-                   src/HereNavigationSuite/MainPage.xaml; do
-            if [ -f "$f" ]; then
-              sed -i 's/0\.1\.0\.0/0.0.1.0/g; s/v0\.1\.0/v0.0.1/g' "$f"
-            fi
-          done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Unpack Milestone 1 (v0.0.1)"
+            git commit -m "Unpack phone-only ZIP update"
             git push
           fi
+
+  build:
+    needs: unpack
+    uses: ./.github/workflows/build-w10m.yml
+    permissions:
+      contents: write
