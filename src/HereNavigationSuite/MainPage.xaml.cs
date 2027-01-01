@@ -46,7 +46,7 @@ namespace HereNavigationSuite
             _zoom = AppSettings.LastZoom;
             _mapStyle = AppSettings.MapStyle;
 
-            DiagLog.LogAppended += OnDiagLogAppended;
+            DiagLog.LogAdded += OnDiagLogAppended;
             GpsEngine.FixUpdated += OnGpsFixUpdated;
 
             LoadSavedSettingsToUi();
@@ -94,7 +94,7 @@ namespace HereNavigationSuite
                 AppSettings.GetQuotaUsed("Geocode"), AppSettings.GetQuotaHardCap("Geocode"),
                 AppSettings.GetQuotaUsed("Route"), AppSettings.GetQuotaHardCap("Route"),
                 AppSettings.QuotaCapPercent);
-            RamSummaryText.Text = MemoryAndBatteryGuard.GetStatusSummary();
+            RamSummaryText.Text = MemoryAndBatteryGuard.GetRamSummary();
             ActiveMapMetaText.Text = string.Format(CultureInfo.InvariantCulture,
                 "Z{0} | {1:F4}, {2:F4} | {3} ({4})", _zoom, _centerLat, _centerLon, AppSettings.MapProvider, _mapStyle);
         }
@@ -106,7 +106,7 @@ namespace HereNavigationSuite
 
         private void RefreshDiagLogText()
         {
-            DiagLogText.Text = DiagLog.GetFullLogText();
+            DiagLogText.Text = DiagLog.GetAllText();
         }
 
         private async void MainPivot_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -851,7 +851,7 @@ namespace HereNavigationSuite
 
             LiveTileService.UpdateActiveNavigation("HERE Drive+", firstDist + " · " + firstInstr, kmStr + " · " + mins + " min");
             await RenderDriveMapAsync();
-            await VoiceTtsService.SpeakAsync(firstInstr);
+            await VoiceTtsService.SpeakAsync(VoicePlayer, firstInstr);
         }
 
         private void StopNav_Click(object sender, RoutedEventArgs e)
@@ -1010,7 +1010,7 @@ namespace HereNavigationSuite
 
         private async void ExportLog_Click(object sender, RoutedEventArgs e)
         {
-            string path = await DiagLog.SaveToLocalFileAsync();
+            string path = await DiagLog.ExportToLocalFolderAsync();
             UpdateStatusText.Text = "Log saved: " + path;
         }
     }

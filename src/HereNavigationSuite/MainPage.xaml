@@ -6,6 +6,7 @@
     RequestedTheme="Dark">
 
     <Grid Background="#000000">
+        <MediaElement x:Name="VoicePlayer" AutoPlay="True" Visibility="Collapsed" />
         <!-- Native Windows Phone Continuous Wrapping Metro Pivot: map <-> drive+ <-> offline <-> settings
              ZERO top brand banner on map/drive+/offline — brand title appears ONLY inside settings -->
         <Pivot x:Name="MainPivot"

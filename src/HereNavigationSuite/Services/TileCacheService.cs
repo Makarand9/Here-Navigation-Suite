@@ -110,7 +110,7 @@ namespace HereNavigationSuite.Services
 
         private static void PutMemoryTile(string key, BitmapImage img)
         {
-            int cap = Math.Max(32, MemoryAndBatteryGuard.MaxInMemoryTiles);
+            int cap = Math.Max(32, MemoryAndBatteryGuard.RecommendedInMemoryTileCap);
             if (!MemCache.ContainsKey(key))
             {
                 MemLru.AddFirst(key);
@@ -189,7 +189,7 @@ namespace HereNavigationSuite.Services
                     {
                         AppSettings.IncrementQuota("Tiles", 1);
                     }
-                    if (await MemoryAndBatteryGuard.HasSafeFreeStorageAsync())
+                    if (await MemoryAndBatteryGuard.HasSafeStorageForDownloadAsync(65536))
                     {
                         await WriteAtomicAsync(folder, fileName, bytes);
                     }
