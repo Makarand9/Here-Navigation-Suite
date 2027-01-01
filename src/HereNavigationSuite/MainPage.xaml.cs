@@ -376,7 +376,7 @@ namespace HereNavigationSuite
             await RenderMapTilesSmoothAsync(false);
         }
 
-        private async void ZoomIn_Click(object sender, RoutedEventArgs e)
+        private async void ZoomIn_Tapped(object sender, TappedRoutedEventArgs e)
         {
             if (_zoom < 18)
             {
@@ -385,7 +385,7 @@ namespace HereNavigationSuite
             }
         }
 
-        private async void ZoomOut_Click(object sender, RoutedEventArgs e)
+        private async void ZoomOut_Tapped(object sender, TappedRoutedEventArgs e)
         {
             if (_zoom > 3)
             {
@@ -737,6 +737,29 @@ namespace HereNavigationSuite
             if (bmp != null) img.Source = bmp;
         }
 
+        
+        private void DriveRootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (!_uiReady || DriveRootGrid == null) return;
+            bool isLandscape = DriveRootGrid.ActualWidth > DriveRootGrid.ActualHeight && DriveRootGrid.ActualWidth >= 480;
+            if (isLandscape)
+            {
+                DriveLeftCol.Width = new GridLength(148);
+                DriveLandscapeSidebar.Visibility = Visibility.Visible;
+                DrivePortraitTelemetry.Visibility = Visibility.Collapsed;
+                DriveArrowText.Visibility = Visibility.Collapsed;
+                DriveTopMenuBtn.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                DriveLeftCol.Width = new GridLength(0);
+                DriveLandscapeSidebar.Visibility = Visibility.Collapsed;
+                DrivePortraitTelemetry.Visibility = Visibility.Visible;
+                DriveArrowText.Visibility = Visibility.Visible;
+                DriveTopMenuBtn.Visibility = Visibility.Visible;
+            }
+        }
+
         private async void DriveMapViewport_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (MainPivot.SelectedIndex == 1)
@@ -811,6 +834,8 @@ namespace HereNavigationSuite
             int mins = Math.Max(1, (int)Math.Round(_activeRoute.TotalDurationSeconds / 60.0));
             DriveRemDistText.Text = kmStr;
             DriveEtaText.Text = mins + " min";
+            DriveLandRemDistText.Text = kmStr;
+            DriveLandEtaText.Text = mins + " min";
             DriveCurrentStreetText.Text = "Via " + _activeRoute.ProviderUsed + " -> " + _selectedPlace.Title;
 
             string firstInstr = _activeRoute.Steps.Count > 0 ? _activeRoute.Steps[0].Instruction : ("Proceed to " + _selectedPlace.Title);
@@ -819,6 +844,7 @@ namespace HereNavigationSuite
                 : kmStr;
 
             DriveDistToTurnText.Text = firstDist;
+            DriveLandDistText.Text = firstDist;
             DriveInstructionText.Text = firstInstr;
             HudDistText.Text = firstDist;
             HudStreetText.Text = firstInstr;
@@ -834,10 +860,13 @@ namespace HereNavigationSuite
             _activeRoute = null;
             DriveOptionsDrawer.Visibility = Visibility.Collapsed;
             DriveDistToTurnText.Text = "Free-Drive 3D";
+            DriveLandDistText.Text = "Free-Drive";
             DriveInstructionText.Text = "Navigation stopped";
             DriveCurrentStreetText.Text = "GPS ready — Free-Drive mode";
             DriveRemDistText.Text = "-- km";
             DriveEtaText.Text = "-- min";
+            DriveLandRemDistText.Text = "-- km";
+            DriveLandEtaText.Text = "-- min";
             DriveRouteCanvas.Children.Clear();
             MapRouteCanvas.Children.Clear();
             LiveTileService.ClearToLogo();
@@ -859,13 +888,15 @@ namespace HereNavigationSuite
             var ignore = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
             {
                 int kmh = (int)Math.Round(fix.SpeedKmh);
-                DriveSpeedText.Text = kmh.ToString(CultureInfo.InvariantCulture);
+                string kmhStr = kmh.ToString(CultureInfo.InvariantCulture);
+                DriveSpeedText.Text = kmhStr;
+                DriveLandSpeedText.Text = kmhStr;
 
                 int speedLimit = 60;
                 bool overspeed = kmh > (speedLimit + AppSettings.SpeedLimitToleranceKmh);
-                DriveSpeedCell.Background = new SolidColorBrush(overspeed
-                    ? Color.FromArgb(255, 184, 15, 10)   // Solid #B80F0A Warning Red
-                    : Color.FromArgb(255, 0, 0, 0));
+                var speedBg = new SolidColorBrush(overspeed ? Color.FromArgb(255, 184, 15, 10) : Color.FromArgb(255, 0, 0, 0));
+                DriveSpeedCell.Background = speedBg;
+                DriveLandSpeedCell.Background = speedBg;
 
                 HudSpeedEtaText.Text = kmh + " km/h  |  ETA " + DriveEtaText.Text;
                 UpdateGpsLockVisuals();
