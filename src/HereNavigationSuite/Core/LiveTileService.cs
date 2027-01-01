@@ -29,7 +29,7 @@ namespace HereNavigationSuite.Core
 
         /// <summary>
         /// Updates the Start Tile during active navigation with a 2-frame cycling tile
-        /// (Frame 1: live turn + distance + ETA; Frame 2: Modern 1 logo + module title).
+        /// (Frame 1: live turn + distance + ETA; Frame 2: Modern 1 logo peek + turn info).
         /// Preserved while app is suspended during active navigation.
         /// </summary>
         public static void UpdateActiveNavigation(string moduleTitle, string primaryLine, string secondaryLine)
@@ -43,40 +43,40 @@ namespace HereNavigationSuite.Core
 
                 string navXml =
                     "<tile>" +
-                    "<visual branding="name" displayName="" + safeModule + "">" +
-                    "<binding template="TileMedium">" +
-                    "<text hint-style="caption" hint-wrap="true">" + safePrimary + "</text>" +
-                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "<visual branding=\"name\" displayName=\"" + safeModule + "\">" +
+                    "<binding template=\"TileMedium\">" +
+                    "<text hint-style=\"caption\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
                     "</binding>" +
-                    "<binding template="TileWide">" +
-                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
-                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "<binding template=\"TileWide\">" +
+                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
                     "</binding>" +
-                    "<binding template="TileLarge">" +
-                    "<text hint-style="title" hint-wrap="true">" + safeModule + "</text>" +
-                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
-                    "<text hint-style="bodySubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "<binding template=\"TileLarge\">" +
+                    "<text hint-style=\"title\" hint-wrap=\"true\">" + safeModule + "</text>" +
+                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"bodySubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
                     "</binding>" +
                     "</visual>" +
                     "</tile>";
 
                 string logoPeekXml =
                     "<tile>" +
-                    "<visual branding="name" displayName="" + safeModule + "">" +
-                    "<binding template="TileMedium">" +
-                    "<image src="ms-appx:///Assets/Square150x150Logo.png" placement="peek" />" +
-                    "<text hint-style="caption" hint-wrap="true">" + safePrimary + "</text>" +
-                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "<visual branding=\"name\" displayName=\"" + safeModule + "\">" +
+                    "<binding template=\"TileMedium\">" +
+                    "<image src=\"ms-appx:///Assets/Square150x150Logo.png\" placement=\"peek\" />" +
+                    "<text hint-style=\"caption\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
                     "</binding>" +
-                    "<binding template="TileWide">" +
-                    "<image src="ms-appx:///Assets/Wide310x150Logo.png" placement="peek" />" +
-                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
-                    "<text hint-style="captionSubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "<binding template=\"TileWide\">" +
+                    "<image src=\"ms-appx:///Assets/Wide310x150Logo.png\" placement=\"peek\" />" +
+                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
                     "</binding>" +
-                    "<binding template="TileLarge">" +
-                    "<image src="ms-appx:///Assets/Square310x310Logo.png" placement="peek" />" +
-                    "<text hint-style="subtitle" hint-wrap="true">" + safePrimary + "</text>" +
-                    "<text hint-style="bodySubtle" hint-wrap="true">" + safeSecondary + "</text>" +
+                    "<binding template=\"TileLarge\">" +
+                    "<image src=\"ms-appx:///Assets/Square310x310Logo.png\" placement=\"peek\" />" +
+                    "<text hint-style=\"subtitle\" hint-wrap=\"true\">" + safePrimary + "</text>" +
+                    "<text hint-style=\"bodySubtle\" hint-wrap=\"true\">" + safeSecondary + "</text>" +
                     "</binding>" +
                     "</visual>" +
                     "</tile>";
@@ -107,7 +107,7 @@ namespace HereNavigationSuite.Core
             return s.Replace("&", "&amp;")
                     .Replace("<", "&lt;")
                     .Replace(">", "&gt;")
-                    .Replace(""", "&quot;")
+                    .Replace("\"", "&quot;")
                     .Replace("'", "&apos;");
         }
     }
