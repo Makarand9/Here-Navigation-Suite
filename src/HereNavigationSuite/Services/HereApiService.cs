@@ -167,6 +167,37 @@ namespace HereNavigationSuite.Services
             }
         }
 
+        private static string EscapeOverpassRegex(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return "";
+            var sb = new System.Text.StringBuilder(input.Length * 2);
+            foreach (char c in input)
+            {
+                if ("\\.^$|?*+()[]{}".IndexOf(c) >= 0) sb.Append('\\');
+                if (c == '"') continue;
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        private static void MergeUniquePlace(List<PlaceResult> target, PlaceResult candidate)
+        {
+            if (candidate == null || string.IsNullOrWhiteSpace(candidate.Title)) return;
+            if (Math.Abs(candidate.Lat) < 0.0001 && Math.Abs(candidate.Lon) < 0.0001) return;
+            string normTitle = candidate.Title.Trim().ToLowerInvariant();
+            foreach (var ex in target)
+            {
+                double distKm = HaversineKm(ex.Lat, ex.Lon, candidate.Lat, candidate.Lon);
+                if (distKm < 0.06 && string.Equals((ex.Title ?? "").Trim().ToLowerInvariant(), normTitle, StringComparison.Ordinal))
+                {
+                    if (string.IsNullOrWhiteSpace(ex.Address) && !string.IsNullOrWhiteSpace(candidate.Address))
+                        ex.Address = candidate.Address;
+                    return;
+                }
+            }
+            target.Add(candidate);
+        }
+
         public static async Task<List<PlaceResult>> SearchPlacesAsync(string query, double biasLat, double biasLon)
         {
             var list = new List<PlaceResult>();
@@ -174,54 +205,147 @@ namespace HereNavigationSuite.Services
             string q = query.Trim();
             string lang = AppSettings.PreferredLanguage;
 
-            // 1. Try HERE Geocode v7 if API key present & under 85% cap
-            if (!string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Geocode"))
-            {
-                try
-                {
-                    string url = string.Format(CultureInfo.InvariantCulture,
-                        "https://geocode.search.hereapi.com/v1/geocode?q={0}&at={1:F5},{2:F5}&lang={3}&limit=10&apiKey={4}",
-                        Uri.EscapeDataString(q), biasLat, biasLon,
-                        Uri.EscapeDataString(lang),
-                        Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
-                    string json = await Http.GetStringAsync(url);
-                    AppSettings.IncrementQuota("Geocode", 1);
+            // 5-Engine Parallel Deep Micro-POI Search:
+            // 1) HERE Discover v1 (all POIs, shops, landmarks, micro-places)
+            // 2) TomTom Fuzzy Search v2 (typeahead=true, limit=25)
+            // 3) Photon Komoot (proximity-biased, limit=25)
+            // 4) OSM Nominatim (viewbox-biased, limit=25)
+            // 5) OSM Overpass Local Micro-Pointer Name Search (every named node/way/building within 20 km!)
+            Task<List<PlaceResult>> tHere = SearchHereDiscoverInternalAsync(q, biasLat, biasLon, lang);
+            Task<List<PlaceResult>> tTomTom = SearchTomTomFuzzyInternalAsync(q, biasLat, biasLon);
+            Task<List<PlaceResult>> tPhoton = SearchPhotonInternalAsync(q, biasLat, biasLon);
+            Task<List<PlaceResult>> tNominatim = SearchNominatimInternalAsync(q, biasLat, biasLon, lang);
+            Task<List<PlaceResult>> tOverpass = SearchOverpassMicroPoisInternalAsync(q, biasLat, biasLon);
 
-                    JsonObject root = JsonObject.Parse(json);
-                    if (root.ContainsKey("items"))
-                    {
-                        foreach (var itemVal in root.GetNamedArray("items"))
-                        {
-                            JsonObject it = itemVal.GetObject();
-                            JsonObject pos = it.GetNamedObject("position");
-                            JsonObject addr = it.GetNamedObject("address");
-                            list.Add(new PlaceResult
-                            {
-                                Title = it.GetNamedString("title", q),
-                                Address = addr.GetNamedString("label", ""),
-                                Lat = pos.GetNamedNumber("lat", 0),
-                                Lon = pos.GetNamedNumber("lng", 0),
-                                Category = "HERE"
-                            });
-                        }
-                    }
-                    if (list.Count > 0) { AttachDistanceAndSort(list, biasLat, biasLon, false); return list; }
-                }
-                catch (Exception ex)
+            await Task.WhenAll(tHere, tTomTom, tPhoton, tNominatim, tOverpass);
+
+            var rHere = tHere.Result;
+            var rTomTom = tTomTom.Result;
+            var rPhoton = tPhoton.Result;
+            var rNominatim = tNominatim.Result;
+            var rOverpass = tOverpass.Result;
+
+            foreach (var item in rOverpass) MergeUniquePlace(list, item);
+            foreach (var item in rHere) MergeUniquePlace(list, item);
+            foreach (var item in rTomTom) MergeUniquePlace(list, item);
+            foreach (var item in rPhoton) MergeUniquePlace(list, item);
+            foreach (var item in rNominatim) MergeUniquePlace(list, item);
+
+            DiagLog.Info("SEARCH", "Deep search '" + q + "': Overpass=" + rOverpass.Count
+                + " HERE=" + rHere.Count + " TomTom=" + rTomTom.Count
+                + " Photon=" + rPhoton.Count + " Nominatim=" + rNominatim.Count
+                + " -> Merged=" + list.Count);
+
+            AttachDistanceAndSort(list, biasLat, biasLon, true);
+            return list;
+        }
+
+        private static async Task<List<PlaceResult>> SearchHereDiscoverInternalAsync(string q, double biasLat, double biasLon, string lang)
+        {
+            var res = new List<PlaceResult>();
+            if (string.IsNullOrWhiteSpace(AppSettings.HereApiKey) || !AppSettings.CanConsumeQuota("Search")) return res;
+            try
+            {
+                string url = string.Format(CultureInfo.InvariantCulture,
+                    "https://discover.search.hereapi.com/v1/discover?q={0}&at={1:F5},{2:F5}&lang={3}&limit=25&apiKey={4}",
+                    Uri.EscapeDataString(q), biasLat, biasLon,
+                    Uri.EscapeDataString(lang),
+                    Uri.EscapeDataString(AppSettings.HereApiKey.Trim()));
+                string json = await Http.GetStringAsync(url);
+                AppSettings.IncrementQuota("Search", 1);
+
+                JsonObject root;
+                if (JsonObject.TryParse(json, out root) && root.ContainsKey("items"))
                 {
-                    DiagLog.Warn("SEARCH", "HERE Geocode fallback: " + FormatEx(ex));
+                    foreach (var itemVal in root.GetNamedArray("items"))
+                    {
+                        JsonObject it = itemVal.GetObject();
+                        if (!it.ContainsKey("position")) continue;
+                        JsonObject pos = it.GetNamedObject("position");
+                        string addrLabel = it.ContainsKey("address") ? SafeStr(it.GetNamedObject("address"), "label", "") : "";
+                        string catLabel = "HERE";
+                        if (it.ContainsKey("categories"))
+                        {
+                            JsonArray cats = it.GetNamedArray("categories");
+                            if (cats.Count > 0) catLabel = SafeStr(cats[0].GetObject(), "name", "HERE");
+                        }
+                        res.Add(new PlaceResult
+                        {
+                            Title = SafeStr(it, "title", q),
+                            Address = addrLabel,
+                            Lat = pos.GetNamedNumber("lat", 0),
+                            Lon = pos.GetNamedNumber("lng", 0),
+                            Category = catLabel
+                        });
+                    }
                 }
             }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("SEARCH", "HERE Discover: " + FormatEx(ex));
+            }
+            return res;
+        }
 
-            // 2. Photon (Komoot) Fast Proximity-Biased Autocomplete (returns 8-10 rich Google-Maps-style results!)
+        private static async Task<List<PlaceResult>> SearchTomTomFuzzyInternalAsync(string q, double biasLat, double biasLon)
+        {
+            var res = new List<PlaceResult>();
+            if (string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey)) return res;
+            try
+            {
+                string url = string.Format(CultureInfo.InvariantCulture,
+                    "https://api.tomtom.com/search/2/search/{0}.json?lat={1:F5}&lon={2:F5}&typeahead=true&limit=25&key={3}",
+                    Uri.EscapeDataString(q), biasLat, biasLon,
+                    Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
+                string json = await Http.GetStringAsync(url);
+                JsonObject root;
+                if (JsonObject.TryParse(json, out root) && root.ContainsKey("results"))
+                {
+                    foreach (var itemVal in root.GetNamedArray("results"))
+                    {
+                        JsonObject r = itemVal.GetObject();
+                        if (!r.ContainsKey("position")) continue;
+                        JsonObject pos = r.GetNamedObject("position");
+                        string title = "";
+                        string cat = "Place";
+                        if (r.ContainsKey("poi"))
+                        {
+                            JsonObject poi = r.GetNamedObject("poi");
+                            title = SafeStr(poi, "name", "");
+                            if (poi.ContainsKey("categories") && poi.GetNamedArray("categories").Count > 0)
+                                cat = poi.GetNamedArray("categories")[0].GetString();
+                        }
+                        string addr = r.ContainsKey("address") ? SafeStr(r.GetNamedObject("address"), "freeformAddress", "") : "";
+                        if (string.IsNullOrWhiteSpace(title)) title = !string.IsNullOrWhiteSpace(addr) ? addr : q;
+                        res.Add(new PlaceResult
+                        {
+                            Title = title,
+                            Address = addr,
+                            Lat = pos.GetNamedNumber("lat", 0),
+                            Lon = pos.GetNamedNumber("lon", 0),
+                            Category = cat
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("SEARCH", "TomTom Fuzzy: " + FormatEx(ex));
+            }
+            return res;
+        }
+
+        private static async Task<List<PlaceResult>> SearchPhotonInternalAsync(string q, double biasLat, double biasLon)
+        {
+            var res = new List<PlaceResult>();
             try
             {
                 string photonUrl = string.Format(CultureInfo.InvariantCulture,
-                    "https://photon.komoot.io/api/?q={0}&lat={1:F4}&lon={2:F4}&limit=10",
+                    "https://photon.komoot.io/api/?q={0}&lat={1:F4}&lon={2:F4}&limit=25",
                     Uri.EscapeDataString(q), biasLat, biasLon);
                 string json = await Http.GetStringAsync(photonUrl);
-                JsonObject root = JsonObject.Parse(json);
-                if (root.ContainsKey("features"))
+                JsonObject root;
+                if (JsonObject.TryParse(json, out root) && root.ContainsKey("features"))
                 {
                     foreach (var fVal in root.GetNamedArray("features"))
                     {
@@ -251,7 +375,7 @@ namespace HereNavigationSuite.Services
                         if (!string.IsNullOrWhiteSpace(state)) addrParts.Add(state);
                         if (!string.IsNullOrWhiteSpace(country)) addrParts.Add(country);
 
-                        list.Add(new PlaceResult
+                        res.Add(new PlaceResult
                         {
                             Title = title,
                             Address = addrParts.Count > 0 ? string.Join(", ", addrParts) : osmVal,
@@ -261,57 +385,125 @@ namespace HereNavigationSuite.Services
                         });
                     }
                 }
-                DiagLog.Info("SEARCH", "Photon returned " + list.Count + " result(s) for " + q);
-                if (list.Count >= 3) { AttachDistanceAndSort(list, biasLat, biasLon, false); return list; }
             }
             catch (Exception ex)
             {
-                DiagLog.Warn("SEARCH", "Photon fallback: " + FormatEx(ex));
+                DiagLog.Warn("SEARCH", "Photon: " + FormatEx(ex));
             }
+            return res;
+        }
 
-            // 3. OpenStreetMap Nominatim Fallback (up to 10 results, localized)
+        private static async Task<List<PlaceResult>> SearchNominatimInternalAsync(string q, double biasLat, double biasLon, string lang)
+        {
+            var res = new List<PlaceResult>();
             try
             {
+                double minLon = biasLon - 0.5, maxLon = biasLon + 0.5;
+                double minLat = biasLat - 0.5, maxLat = biasLat + 0.5;
                 string url = string.Format(CultureInfo.InvariantCulture,
-                    "https://nominatim.openstreetmap.org/search?q={0}&format=json&limit=10&addressdetails=1&accept-language={1}",
-                    Uri.EscapeDataString(q), Uri.EscapeDataString(lang));
+                    "https://nominatim.openstreetmap.org/search?q={0}&format=json&limit=25&addressdetails=1&viewbox={1:F4},{2:F4},{3:F4},{4:F4}&accept-language={5}",
+                    Uri.EscapeDataString(q), minLon, maxLat, maxLon, minLat, Uri.EscapeDataString(lang));
                 string json = await Http.GetStringAsync(url);
-                JsonArray arr = JsonArray.Parse(json);
-                foreach (var v in arr)
+                JsonArray arr;
+                if (JsonArray.TryParse(json, out arr))
                 {
-                    JsonObject o = v.GetObject();
-                    double lat = 0, lon = 0;
-                    if (!double.TryParse(SafeStr(o, "lat", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lat) ||
-                        !double.TryParse(SafeStr(o, "lon", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lon))
-                        continue;
-                    string disp = o.GetNamedString("display_name", q);
-                    string shortTitle = disp.Contains(",") ? disp.Substring(0, disp.IndexOf(",")) : disp;
-
-                    bool dup = false;
-                    foreach (var exItem in list)
+                    foreach (var v in arr)
                     {
-                        if (Math.Abs(exItem.Lat - lat) < 0.002 && Math.Abs(exItem.Lon - lon) < 0.002) { dup = true; break; }
-                    }
-                    if (!dup)
-                    {
-                        list.Add(new PlaceResult
+                        JsonObject o = v.GetObject();
+                        double lat = 0, lon = 0;
+                        if (!double.TryParse(SafeStr(o, "lat", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lat) ||
+                            !double.TryParse(SafeStr(o, "lon", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out lon))
+                            continue;
+                        string disp = SafeStr(o, "display_name", q);
+                        string shortTitle = disp.Contains(",") ? disp.Substring(0, disp.IndexOf(",")) : disp;
+                        string typeLbl = SafeStr(o, "type", "OSM");
+                        res.Add(new PlaceResult
                         {
                             Title = shortTitle,
                             Address = disp,
                             Lat = lat,
                             Lon = lon,
-                            Category = "OSM"
+                            Category = string.IsNullOrWhiteSpace(typeLbl) ? "OSM" : typeLbl
                         });
                     }
                 }
-                DiagLog.Info("SEARCH", "Total search results: " + list.Count);
             }
             catch (Exception ex)
             {
-                DiagLog.Error("SEARCH", "Nominatim failed: " + FormatEx(ex));
+                DiagLog.Warn("SEARCH", "Nominatim: " + FormatEx(ex));
             }
-            AttachDistanceAndSort(list, biasLat, biasLon, false);
-            return list;
+            return res;
+        }
+
+        private static async Task<List<PlaceResult>> SearchOverpassMicroPoisInternalAsync(string q, double biasLat, double biasLon)
+        {
+            var res = new List<PlaceResult>();
+            if (string.IsNullOrWhiteSpace(q) || q.Length < 2) return res;
+            try
+            {
+                string escaped = EscapeOverpassRegex(q);
+                string ovQuery = string.Format(CultureInfo.InvariantCulture,
+                    "[out:json][timeout:8];nwr["name"~"{0}",i](around:20000,{1:F5},{2:F5});out center 40;",
+                    escaped, biasLat, biasLon);
+                string ovUrl = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(ovQuery);
+                string json = await Http.GetStringAsync(ovUrl);
+                JsonObject root;
+                if (JsonObject.TryParse(json, out root) && root.ContainsKey("elements"))
+                {
+                    foreach (var elVal in root.GetNamedArray("elements"))
+                    {
+                        JsonObject el = elVal.GetObject();
+                        double lat = 0, lon = 0;
+                        if (el.ContainsKey("lat") && el.ContainsKey("lon"))
+                        {
+                            lat = el.GetNamedNumber("lat", 0);
+                            lon = el.GetNamedNumber("lon", 0);
+                        }
+                        else if (el.ContainsKey("center"))
+                        {
+                            JsonObject c = el.GetNamedObject("center");
+                            lat = c.GetNamedNumber("lat", 0);
+                            lon = c.GetNamedNumber("lon", 0);
+                        }
+                        if (Math.Abs(lat) < 0.0001 && Math.Abs(lon) < 0.0001) continue;
+                        if (!el.ContainsKey("tags")) continue;
+                        JsonObject tags = el.GetNamedObject("tags");
+                        string name = SafeStr(tags, "name", "");
+                        if (string.IsNullOrWhiteSpace(name)) continue;
+
+                        string cat = SafeStr(tags, "amenity", "");
+                        if (string.IsNullOrWhiteSpace(cat)) cat = SafeStr(tags, "shop", "");
+                        if (string.IsNullOrWhiteSpace(cat)) cat = SafeStr(tags, "tourism", "");
+                        if (string.IsNullOrWhiteSpace(cat)) cat = SafeStr(tags, "place", "");
+                        if (string.IsNullOrWhiteSpace(cat)) cat = SafeStr(tags, "building", "");
+                        if (string.IsNullOrWhiteSpace(cat)) cat = SafeStr(tags, "highway", "");
+                        if (string.IsNullOrWhiteSpace(cat)) cat = "Local Pointer";
+
+                        var addrParts = new List<string>();
+                        string st = SafeStr(tags, "addr:street", "");
+                        string sub = SafeStr(tags, "addr:suburb", "");
+                        string city = SafeStr(tags, "addr:city", "");
+                        if (!string.IsNullOrWhiteSpace(st)) addrParts.Add(st);
+                        if (!string.IsNullOrWhiteSpace(sub)) addrParts.Add(sub);
+                        if (!string.IsNullOrWhiteSpace(city)) addrParts.Add(city);
+                        string addr = addrParts.Count > 0 ? string.Join(", ", addrParts) : ("Local map pointer (" + cat + ")");
+
+                        res.Add(new PlaceResult
+                        {
+                            Title = name,
+                            Address = addr,
+                            Lat = lat,
+                            Lon = lon,
+                            Category = cat
+                        });
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("SEARCH", "Overpass Micro-POI: " + FormatEx(ex));
+            }
+            return res;
         }
 
         public static async Task<PlaceResult> ReverseGeocodeAsync(double lat, double lon)
