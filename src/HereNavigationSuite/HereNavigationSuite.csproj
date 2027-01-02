@@ -66,6 +66,8 @@
     <Compile Include="Services\OfflineWorldCatalog.cs" />
     <Compile Include="Services\OfflinePlaceCacheService.cs" />
     <Compile Include="Services\RouteHazardService.cs" />
+    <Compile Include="Services\OfflineRouteCacheService.cs" />
+    <Compile Include="Services\TripStatsService.cs" />
   </ItemGroup>
   <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">

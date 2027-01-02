@@ -144,6 +144,7 @@ namespace HereNavigationSuite
                 LoadCollectionsFromSettings();
                 LoadRecentSearchesFromSettings();
                 var _loadOfflinePlaces = OfflinePlaceCacheService.EnsureLoadedAsync();
+                TripStatsService.StartOrReset();
                 SyncUiFromSettings();
 
                 try { ApplicationView.GetForCurrentView().TryEnterFullScreenMode(); } catch { }
@@ -1229,12 +1230,23 @@ namespace HereNavigationSuite
             Canvas.SetTop(DriveChevronGroup, gp.Y - 28.0);
         }
 
-        private Point ProjectDrivePoint(Point p, double w, double h, bool is3D)
+        private Point ProjectDrivePoint(Point p, double w, double h, bool is3D, GeneralTransform gpuTransform)
         {
+            if (gpuTransform != null)
+            {
+                Point projected;
+                if (gpuTransform.TryTransform(p, out projected) &&
+                    !double.IsNaN(projected.X) && !double.IsInfinity(projected.X) &&
+                    !double.IsNaN(projected.Y) && !double.IsInfinity(projected.Y))
+                {
+                    return projected;
+                }
+            }
+
+            // Exact UWP PlaneProjection fallback matching DrivePerspectiveHost (Margin=-160,-180,-160,0) + DriveTransformHost
             double cx = w * 0.5;
             double cy = h * 0.80;
 
-            // Match DriveLiveTransform (scale, rotation, translation around 0.5, 0.80)
             double sc = DriveLiveTransform != null ? DriveLiveTransform.ScaleX : 1.0;
             double rotDeg = DriveLiveTransform != null ? DriveLiveTransform.Rotation : 0.0;
             double tx = DriveLiveTransform != null ? DriveLiveTransform.TranslateX : 0.0;
@@ -1252,25 +1264,28 @@ namespace HereNavigationSuite
                 dx = rx;
                 dy = ry;
             }
-            dx += tx;
-            dy += ty;
+            double x2d = cx + dx + tx;
+            double y2d = cy + dy + ty;
 
             if (!is3D)
             {
-                return new Point(cx + dx, cy + dy);
+                return new Point(x2d, y2d);
             }
 
-            // Exact UWP PlaneProjection perspective matrix for RotationX = -42 deg around (0.5, 0.80), focal = 999
-            const double radX = -42.0 * Math.PI / 180.0;
+            // UWP PlaneProjection: RotationX = -42 deg tilts top AWAY (z < 0 for y < cy), camera at geometric center of DrivePerspectiveHost
+            const double radX = 42.0 * Math.PI / 180.0;
             double cosX = Math.Cos(radX);
             double sinX = Math.Sin(radX);
-            double yRot = dy * cosX;
-            double zRot = dy * sinX;
+            double relY = y2d - cy;
+            double yRot = cy + relY * cosX;
+            double zRot = relY * sinX;
+            double camX = w * 0.5;
+            double camY = 0.5 * h - 90.0;
             const double focal = 999.0;
             double denom = focal - zRot;
             if (denom < 80.0) denom = 80.0;
             double persp = focal / denom;
-            return new Point(cx + dx * persp, cy + yRot * persp);
+            return new Point(camX + (x2d - camX) * persp, camY + (yRot - camY) * persp);
         }
 
         private void RenderDriveRouteOverlay()
@@ -1289,15 +1304,31 @@ namespace HereNavigationSuite
 
             bool is3D = AppSettings.Drive3DMode;
 
-            // 1. Dashed sky-blue approach connector if GPS is >15m from snapped route start
+            // Grab the EXACT live GPU transform from DriveTransformHost -> DriveMapViewport (100% locked to DriveTileCanvas + DriveChevronCanvas!)
+            GeneralTransform gpuTransform = null;
+            try
+            {
+                if (DriveTransformHost != null)
+                {
+                    gpuTransform = DriveTransformHost.TransformToVisual(DriveMapViewport);
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("DRIVE_ROUTE", "TransformToVisual fallback: " + ex.Message);
+            }
+
+            // 1. Dashed sky-blue approach connector from REAL GPS chevron to snapped route start
             double[] firstPt = _activeRoute.PolylinePoints[0];
             if (firstPt != null && firstPt.Length >= 2)
             {
-                double startGapM = HaversineMeters(_driveLat, _driveLon, firstPt[0], firstPt[1]);
+                double gpsLat = _lastGpsFix != null ? _lastGpsFix.Lat : _driveLat;
+                double gpsLon = _lastGpsFix != null ? _lastGpsFix.Lon : _driveLon;
+                double startGapM = HaversineMeters(gpsLat, gpsLon, firstPt[0], firstPt[1]);
                 if (startGapM > 15.0 && startGapM < 5000.0)
                 {
-                    Point pGps = ProjectDrivePoint(LatLonToScreen(_driveLat, _driveLon, _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
-                    Point pStart = ProjectDrivePoint(LatLonToScreen(firstPt[0], firstPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                    Point pGps = ProjectDrivePoint(LatLonToScreen(gpsLat, gpsLon, _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D, gpuTransform);
+                    Point pStart = ProjectDrivePoint(LatLonToScreen(firstPt[0], firstPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D, gpuTransform);
                     var dash = new DoubleCollection();
                     dash.Add(4.0);
                     dash.Add(3.0);
@@ -1311,46 +1342,57 @@ namespace HereNavigationSuite
                 }
             }
 
-            // 2. Project & clip route segments directly onto flat 2D GPU Canvas (ZERO W10M DComp culling in 3D or 2D!)
-            double minX = -w * 0.5;
-            double maxX = w * 1.5;
-            double minY = -h * 0.5;
-            double maxY = h * 1.5;
+            // 2. Clip route segments in 2D map-plane space FIRST (keeps all points safely in front of 3D camera), THEN project via exact GPU matrix!
+            double mapMinX = -w * 1.4;
+            double mapMaxX = w * 2.4;
+            double mapMinY = -h * 2.4;
+            double mapMaxY = h * 1.32;
+
+            double scrMinX = -w * 0.5;
+            double scrMaxX = w * 1.5;
+            double scrMinY = -h * 0.5;
+            double scrMaxY = h * 1.5;
 
             var runs = new List<PointCollection>();
             PointCollection currentRun = null;
-            Point prevPt = ProjectDrivePoint(LatLonToScreen(_activeRoute.PolylinePoints[0][0], _activeRoute.PolylinePoints[0][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+            Point prevMapPt = LatLonToScreen(_activeRoute.PolylinePoints[0][0], _activeRoute.PolylinePoints[0][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
 
             for (int i = 1; i < _activeRoute.PolylinePoints.Count; i++)
             {
-                Point nextPt = ProjectDrivePoint(LatLonToScreen(_activeRoute.PolylinePoints[i][0], _activeRoute.PolylinePoints[i][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
-                double cx0, cy0, cx1, cy1;
-                if (ClipSegmentLiangBarsky(prevPt.X, prevPt.Y, nextPt.X, nextPt.Y, minX, minY, maxX, maxY, out cx0, out cy0, out cx1, out cy1))
+                Point nextMapPt = LatLonToScreen(_activeRoute.PolylinePoints[i][0], _activeRoute.PolylinePoints[i][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
+                double mx0, my0, mx1, my1;
+                if (ClipSegmentLiangBarsky(prevMapPt.X, prevMapPt.Y, nextMapPt.X, nextMapPt.Y, mapMinX, mapMinY, mapMaxX, mapMaxY, out mx0, out my0, out mx1, out my1))
                 {
-                    if (currentRun == null)
+                    Point p0 = ProjectDrivePoint(new Point(mx0, my0), w, h, is3D, gpuTransform);
+                    Point p1 = ProjectDrivePoint(new Point(mx1, my1), w, h, is3D, gpuTransform);
+                    double cx0, cy0, cx1, cy1;
+                    if (ClipSegmentLiangBarsky(p0.X, p0.Y, p1.X, p1.Y, scrMinX, scrMinY, scrMaxX, scrMaxY, out cx0, out cy0, out cx1, out cy1))
                     {
-                        currentRun = new PointCollection();
-                        currentRun.Add(new Point(cx0, cy0));
-                        currentRun.Add(new Point(cx1, cy1));
-                        runs.Add(currentRun);
-                    }
-                    else
-                    {
-                        Point last = currentRun[currentRun.Count - 1];
-                        if (Math.Abs(last.X - cx0) > 2.5 || Math.Abs(last.Y - cy0) > 2.5)
+                        if (currentRun == null)
                         {
                             currentRun = new PointCollection();
                             currentRun.Add(new Point(cx0, cy0));
                             currentRun.Add(new Point(cx1, cy1));
                             runs.Add(currentRun);
                         }
-                        else if (Math.Abs(last.X - cx1) >= 1.2 || Math.Abs(last.Y - cy1) >= 1.2)
+                        else
                         {
-                            currentRun.Add(new Point(cx1, cy1));
+                            Point last = currentRun[currentRun.Count - 1];
+                            if (Math.Abs(last.X - cx0) > 2.5 || Math.Abs(last.Y - cy0) > 2.5)
+                            {
+                                currentRun = new PointCollection();
+                                currentRun.Add(new Point(cx0, cy0));
+                                currentRun.Add(new Point(cx1, cy1));
+                                runs.Add(currentRun);
+                            }
+                            else if (Math.Abs(last.X - cx1) >= 1.2 || Math.Abs(last.Y - cy1) >= 1.2)
+                            {
+                                currentRun.Add(new Point(cx1, cy1));
+                            }
                         }
                     }
                 }
-                prevPt = nextPt;
+                prevMapPt = nextMapPt;
             }
 
             var casingBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x0B, 0x2B, 0x5C));
@@ -1386,7 +1428,7 @@ namespace HereNavigationSuite
             double[] lastPt = _activeRoute.PolylinePoints[_activeRoute.PolylinePoints.Count - 1];
             if (lastPt != null && lastPt.Length >= 2)
             {
-                Point pEnd = ProjectDrivePoint(LatLonToScreen(lastPt[0], lastPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                Point pEnd = ProjectDrivePoint(LatLonToScreen(lastPt[0], lastPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D, gpuTransform);
                 if (pEnd.X >= -40 && pEnd.X <= w + 40 && pEnd.Y >= -40 && pEnd.Y <= h + 40)
                 {
                     DrawCheckeredFlag(DriveRouteOverlay3D, pEnd.X, pEnd.Y);
@@ -1400,7 +1442,7 @@ namespace HereNavigationSuite
                 {
                     var wp = _routeWaypoints[wi];
                     if (wp == null) continue;
-                    Point pWp = ProjectDrivePoint(LatLonToScreen(wp.Lat, wp.Lon, _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                    Point pWp = ProjectDrivePoint(LatLonToScreen(wp.Lat, wp.Lon, _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D, gpuTransform);
                     if (pWp.X < -30 || pWp.X > w + 30 || pWp.Y < -30 || pWp.Y > h + 30) continue;
                     var badge = new Border
                     {
@@ -1508,6 +1550,7 @@ namespace HereNavigationSuite
             Drive3DBtn.Background = new SolidColorBrush(is3D ? Color.FromArgb(0xFF, 0x12, 0x41, 0x91) : Color.FromArgb(0xFF, 0x14, 0x14, 0x14));
             Drive2DBtn.Background = new SolidColorBrush(!is3D ? Color.FromArgb(0xFF, 0x12, 0x41, 0x91) : Color.FromArgb(0xFF, 0x14, 0x14, 0x14));
             RenderDriveRouteOverlay();
+            var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => RenderDriveRouteOverlay());
         }
 
         private async void MapViewport_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -1934,6 +1977,7 @@ namespace HereNavigationSuite
                     {
                         DriveLiveTransform.ScaleX = _driveOneFingerAccum;
                         DriveLiveTransform.ScaleY = _driveOneFingerAccum;
+                        if (_activeRoute != null && _activeRoute.Success) RenderDriveRouteOverlay();
                     }
                 }
                 return;
@@ -2801,6 +2845,16 @@ namespace HereNavigationSuite
                     fromLat, fromLon, _selectedPlace.Lat, _selectedPlace.Lon, AppSettings.TravelMode);
             }
 
+            if ((routes == null || routes.Count == 0 || !routes[0].Success) && _selectedPlace != null)
+            {
+                var cachedRoute = await OfflineRouteCacheService.TryFindCachedRouteAsync(_selectedPlace.Lat, _selectedPlace.Lon);
+                if (cachedRoute != null && cachedRoute.Success)
+                {
+                    routes = new List<RoutePlan> { cachedRoute };
+                    ShowToastAsync("Loaded saved offline route!");
+                }
+            }
+
             if (routes != null && routes.Count > 0 && routes[0].Success)
             {
                 _candidateRoutes = routes;
@@ -2814,6 +2868,8 @@ namespace HereNavigationSuite
                 UpdateDriveHudAndTelemetry();
                 PreCacheRouteCorridorTilesAsync(_activeRoute.PolylinePoints);
                 LoadRouteHazardsInBackground(_activeRoute.PolylinePoints);
+                UpdateAlternateRouteButtonUi();
+                var _saveOfflineRoute = OfflineRouteCacheService.SaveRouteAsync(_selectedPlace.Title, _selectedPlace.Lat, _selectedPlace.Lon, _activeRoute);
 
                 if (launchDriveImmediately)
                 {
@@ -3116,6 +3172,7 @@ namespace HereNavigationSuite
             if (GpxTripService.IsRecording) GpxTripService.RecordPoint(fix.Lat, fix.Lon, fix.SpeedKmh);
             CheckAutoOffRouteRerouteAsync(fix);
             CheckApproachingRouteHazardsAsync(fix);
+            TripStatsService.RecordFix(fix.Lat, fix.Lon, fix.SpeedKmh);
 
             await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
             {
@@ -3745,7 +3802,9 @@ namespace HereNavigationSuite
         private void DriveOpenQuickOptions_Click(object sender, RoutedEventArgs e)
         {
             CloseAllDriveOverlays();
-            if (DriveOptionsDrawer != null) DriveOptionsDrawer.Visibility = Visibility.Visible;
+            if (DriveOptionsDrawer != null) UpdateDriveTripStatsUi();
+            UpdateAlternateRouteButtonUi();
+            DriveOptionsDrawer.Visibility = Visibility.Visible;
         }
 
         private void DriveHubFavorites_Click(object sender, RoutedEventArgs e)
@@ -7379,6 +7438,126 @@ namespace HereNavigationSuite
                 }
             });
         }
+
+        // =====================================================================
+        // MILESTONE 9 (v0.0.19): ALTERNATE ROUTE SWITCHER, 1-TAP HOME/WORK & TRIP COMPUTER
+        // =====================================================================
+        private void UpdateDriveTripStatsUi()
+        {
+            if (DriveTripStatsText != null)
+            {
+                DriveTripStatsText.Text = TripStatsService.GetCompactSummary();
+            }
+            if (DriveGoHomeBtn != null)
+            {
+                DriveGoHomeBtn.Content = (Math.Abs(AppSettings.HomeLat) > 0.001) ? "go home" : "set home here";
+            }
+            if (DriveGoWorkBtn != null)
+            {
+                DriveGoWorkBtn.Content = (Math.Abs(AppSettings.WorkLat) > 0.001) ? "go to work" : "set work here";
+            }
+        }
+
+        private void UpdateAlternateRouteButtonUi()
+        {
+            if (DriveSwitchAltRouteBtn == null) return;
+            if (_candidateRoutes != null && _candidateRoutes.Count > 1)
+            {
+                int nextIdx = (_selectedRouteIndex + 1) % _candidateRoutes.Count;
+                var nextR = _candidateRoutes[nextIdx];
+                int mins = Math.Max(1, (int)Math.Round(nextR.TotalDurationSeconds / 60.0));
+                double km = nextR.TotalDistanceMeters / 1000.0;
+                DriveSwitchAltRouteBtn.Content = string.Format(CultureInfo.InvariantCulture,
+                    "switch route ({0}/{1} · {2} min · {3:F1} km)",
+                    nextIdx + 1, _candidateRoutes.Count, mins, km);
+                DriveSwitchAltRouteBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                DriveSwitchAltRouteBtn.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private async void DriveSwitchAltRouteBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            if (_candidateRoutes == null || _candidateRoutes.Count < 2) return;
+            _selectedRouteIndex = (_selectedRouteIndex + 1) % _candidateRoutes.Count;
+            _activeRoute = _candidateRoutes[_selectedRouteIndex];
+            _activeStepIndex = 0;
+            _lastSpokenStepIndex = -1;
+            UpdateAlternateRouteButtonUi();
+            UpdateDriveHudAndTelemetry();
+            PreCacheRouteCorridorTilesAsync(_activeRoute.PolylinePoints);
+            LoadRouteHazardsInBackground(_activeRoute.PolylinePoints);
+            await RenderDriveAsync();
+            ShowToastAsync("Switched to route " + (_selectedRouteIndex + 1) + " of " + _candidateRoutes.Count);
+            if (AppSettings.VoiceGuidanceEnabled)
+            {
+                await VoiceTtsService.SpeakAsync(TtsPlayer, "Switched to alternate route");
+            }
+            DiagLog.Info("ROUTE", "Switched Drive+ alternate route to index " + _selectedRouteIndex);
+        }
+
+        private async void DriveGoHomeBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            if (Math.Abs(AppSettings.HomeLat) < 0.001 && Math.Abs(AppSettings.HomeLon) < 0.001)
+            {
+                double lat = _selectedPlace != null ? _selectedPlace.Lat : (_lastGpsFix != null ? _lastGpsFix.Lat : _driveLat);
+                double lon = _selectedPlace != null ? _selectedPlace.Lon : (_lastGpsFix != null ? _lastGpsFix.Lon : _driveLon);
+                AppSettings.HomeLat = lat;
+                AppSettings.HomeLon = lon;
+                AppSettings.CommuteHomeAddress = _selectedPlace != null ? _selectedPlace.Title : "Home";
+                UpdateDriveTripStatsUi();
+                ShowToastAsync("Saved Home location (" + AppSettings.CommuteHomeAddress + ")!");
+                DiagLog.Info("COMMUTE", "Saved Home at " + lat.ToString("F5", CultureInfo.InvariantCulture) + "," + lon.ToString("F5", CultureInfo.InvariantCulture));
+                return;
+            }
+            _selectedPlace = new PlaceResult
+            {
+                Title = string.IsNullOrWhiteSpace(AppSettings.CommuteHomeAddress) ? "Home" : AppSettings.CommuteHomeAddress,
+                Address = "Saved Home",
+                Category = "Home",
+                Lat = AppSettings.HomeLat,
+                Lon = AppSettings.HomeLon
+            };
+            await CalculateAndPreviewRoutesAsync(true);
+        }
+
+        private async void DriveGoWorkBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            if (Math.Abs(AppSettings.WorkLat) < 0.001 && Math.Abs(AppSettings.WorkLon) < 0.001)
+            {
+                double lat = _selectedPlace != null ? _selectedPlace.Lat : (_lastGpsFix != null ? _lastGpsFix.Lat : _driveLat);
+                double lon = _selectedPlace != null ? _selectedPlace.Lon : (_lastGpsFix != null ? _lastGpsFix.Lon : _driveLon);
+                AppSettings.WorkLat = lat;
+                AppSettings.WorkLon = lon;
+                AppSettings.CommuteWorkAddress = _selectedPlace != null ? _selectedPlace.Title : "Work";
+                UpdateDriveTripStatsUi();
+                ShowToastAsync("Saved Work location (" + AppSettings.CommuteWorkAddress + ")!");
+                DiagLog.Info("COMMUTE", "Saved Work at " + lat.ToString("F5", CultureInfo.InvariantCulture) + "," + lon.ToString("F5", CultureInfo.InvariantCulture));
+                return;
+            }
+            _selectedPlace = new PlaceResult
+            {
+                Title = string.IsNullOrWhiteSpace(AppSettings.CommuteWorkAddress) ? "Work" : AppSettings.CommuteWorkAddress,
+                Address = "Saved Work",
+                Category = "Work",
+                Lat = AppSettings.WorkLat,
+                Lon = AppSettings.WorkLon
+            };
+            await CalculateAndPreviewRoutesAsync(true);
+        }
+
+        private void DriveResetTripStatsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            TripStatsService.StartOrReset();
+            UpdateDriveTripStatsUi();
+            ShowToastAsync("Trip computer reset to 0.0 km.");
+        }
+
 
 
 }

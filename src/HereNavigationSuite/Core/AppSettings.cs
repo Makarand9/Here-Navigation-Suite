@@ -223,6 +223,12 @@ namespace HereNavigationSuite.Core
         public static bool BtBridgeAutoReconnect { get { return GetBool("BtBridgeAutoReconnect", true); } set { Local.Values["BtBridgeAutoReconnect"] = value; } }
 
         public static string CommuteHomeAddress { get { return GetString("CommuteHomeAddress", "Home"); } set { Local.Values["CommuteHomeAddress"] = value ?? "Home"; } }
+        public static double HomeLat { get { return GetDouble("HomeLat", 0.0); } set { Local.Values["HomeLat"] = value; } }
+        public static double HomeLon { get { return GetDouble("HomeLon", 0.0); } set { Local.Values["HomeLon"] = value; } }
+        public static double WorkLat { get { return GetDouble("WorkLat", 0.0); } set { Local.Values["WorkLat"] = value; } }
+        public static double WorkLon { get { return GetDouble("WorkLon", 0.0); } set { Local.Values["WorkLon"] = value; } }
+        public static double VehicleMileageKmPerL { get { return GetDouble("VehicleMileageKmPerL", 18.0); } set { Local.Values["VehicleMileageKmPerL"] = Math.Max(4.0, value); } }
+        public static double FuelPricePerLiter { get { return GetDouble("FuelPricePerLiter", 105.0); } set { Local.Values["FuelPricePerLiter"] = Math.Max(1.0, value); } }
         public static string CommuteWorkAddress { get { return GetString("CommuteWorkAddress", "Work"); } set { Local.Values["CommuteWorkAddress"] = value ?? "Work"; } }
 
         public static void EnsureCurrentMonthQuota()
