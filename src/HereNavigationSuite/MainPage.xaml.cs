@@ -717,11 +717,13 @@ namespace HereNavigationSuite
             double originX = cwx - w * 0.5;
             double originY = cwy - h * anchorYRatio;
 
-            int pad = isDrive ? 3 : 1;
-            int minTx = (int)Math.Floor(originX / 256.0) - pad;
-            int maxTx = (int)Math.Floor((originX + w) / 256.0) + pad;
-            int minTy = (int)Math.Floor(originY / 256.0) - pad;
-            int maxTy = (int)Math.Floor((originY + h) / 256.0) + pad;
+            int padX = 1;
+            int padTop = (isDrive && AppSettings.Drive3DMode) ? 2 : 1;
+            int padBot = 1;
+            int minTx = (int)Math.Floor(originX / 256.0) - padX;
+            int maxTx = (int)Math.Floor((originX + w) / 256.0) + padX;
+            int minTy = (int)Math.Floor(originY / 256.0) - padTop;
+            int maxTy = (int)Math.Floor((originY + h) / 256.0) + padBot;
             int maxTile = (1 << z) - 1;
 
             string style = AppSettings.MapStyle;
@@ -1028,6 +1030,8 @@ namespace HereNavigationSuite
             int seq = ++_driveRenderSeq;
             PositionDriveChevron();
 
+            DriveRouteCanvas.Width = w;
+            DriveRouteCanvas.Height = h;
             DriveRouteCanvas.Children.Clear();
             if (_activeRoute != null && _activeRoute.Success && _activeRoute.PolylinePoints.Count >= 2)
             {
@@ -1148,8 +1152,18 @@ namespace HereNavigationSuite
 
             DrivePerspectiveHost.Margin = is3D ? new Thickness(-160, -180, -160, 0) : new Thickness(0);
             DriveTransformHost.Margin = is3D ? new Thickness(160, 180, 0, 0) : new Thickness(0);
-            DrivePlaneProjection.RotationX = is3D ? -42.0 : 0.0;
-            DrivePlaneProjection.CenterOfRotationY = is3D ? ((180.0 + 0.80 * h) / (180.0 + h)) : 0.80;
+            if (is3D)
+            {
+                DrivePlaneProjection.RotationX = -42.0;
+                DrivePlaneProjection.CenterOfRotationY = (180.0 + 0.80 * h) / (180.0 + h);
+                DrivePerspectiveHost.Projection = DrivePlaneProjection;
+            }
+            else
+            {
+                DrivePlaneProjection.RotationX = 0.0;
+                DrivePerspectiveHost.Projection = null;
+            }
+            DrivePerspectiveHost.UpdateLayout();
 
             if (DriveSkyHorizonOverlay != null)
             {
@@ -2820,7 +2834,7 @@ namespace HereNavigationSuite
 
         private async void DriveStopBtn_Click(object sender, RoutedEventArgs e)
         {
-            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            CloseAllDriveOverlays();
             _navActive = false;
             _activeRoute = null;
             LiveTileService.ClearToLogo();
@@ -3515,11 +3529,54 @@ namespace HereNavigationSuite
             SyncDriveSettingsUi();
         }
 
+        private async void BackupFavoritesBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var folder = Windows.Storage.ApplicationData.Current.LocalFolder;
+                var file = await folder.CreateFileAsync("here_favorites_backup.json", Windows.Storage.CreationCollisionOption.ReplaceExisting);
+                string raw = AppSettings.CollectionsJson ?? "[]";
+                await Windows.Storage.FileIO.WriteTextAsync(file, raw);
+                ShowToastAsync("Backed up " + (_collections != null ? _collections.Count : 0) + " favorite(s) locally.");
+                DiagLog.Info("BACKUP", "Saved favorites JSON (" + raw.Length + " bytes) to LocalFolder.");
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("BACKUP", "Backup failed: " + ex.Message);
+                ShowToastAsync("Backup failed: " + ex.Message);
+            }
+        }
+
+        private async void RestoreFavoritesBtn_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var folder = Windows.Storage.ApplicationData.Current.LocalFolder;
+                var item = await folder.TryGetItemAsync("here_favorites_backup.json");
+                var file = item as Windows.Storage.StorageFile;
+                if (file == null)
+                {
+                    ShowToastAsync("No local favorites backup found yet.");
+                    return;
+                }
+                string raw = await Windows.Storage.FileIO.ReadTextAsync(file);
+                AppSettings.CollectionsJson = raw;
+                LoadCollectionsFromSettings();
+                ShowToastAsync("Restored " + (_collections != null ? _collections.Count : 0) + " favorite(s) from backup.");
+                DiagLog.Info("BACKUP", "Restored favorites JSON (" + raw.Length + " bytes).");
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("BACKUP", "Restore failed: " + ex.Message);
+                ShowToastAsync("Restore failed: " + ex.Message);
+            }
+        }
+
         private void AboutWhatsNewBtn_Click(object sender, RoutedEventArgs e)
         {
             if (AboutDetailText != null)
             {
-                AboutDetailText.Text = "v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
+                AboutDetailText.Text = "v0.0.12: Real-device Lumia 930 fixes — HERE Blue Drive+ navigation tile on Place Callout, 1-tap End navigation on Drive+ Hub, 2D/3D Compass route-line clipping fix, 3x faster Drive+ zoom (~24 vs 72 tiles), sleek centered 32x32 WP8.1 +/- zoom buttons, Food + Overpass 1-10 km nearest-first POI search, offline JSON Favorites backup/restore, and Segoe WP typography. | v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
             }
         }
 

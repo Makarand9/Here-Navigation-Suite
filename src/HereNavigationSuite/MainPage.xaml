@@ -5,7 +5,8 @@
     Background="#000000"
     RequestedTheme="Dark">
 
-    <Grid x:Name="RootLayout" Background="#000000">
+    <Grid x:Name="RootLayout" Background="#000000"
+      FontFamily="Segoe WP">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="OrientationStates">
                 <VisualState x:Name="PortraitState">
@@ -27,6 +28,7 @@
                         <Setter Target="MapBottomAppBar.Height" Value="NaN" />
                         <Setter Target="MapBottomAppBar.Width" Value="64" />
                         <Setter Target="MapAppBarIconsPanel.Orientation" Value="Vertical" />
+                        <Setter Target="MapRoutePillsBar.Margin" Value="16,12,76,0" />
                         <Setter Target="AppBarMoreBtn.HorizontalAlignment" Value="Center" />
                         <Setter Target="AppBarMoreBtn.VerticalAlignment" Value="Bottom" />
                         <Setter Target="AppBarMoreBtn.Margin" Value="0,0,0,6" />
@@ -60,7 +62,7 @@
                         <Setter Target="DriveMapViewport.(Grid.Column)" Value="1" />
                         <Setter Target="DriveMapViewport.(Grid.ColumnSpan)" Value="1" />
 
-                        <!-- HERE Drive+ v0.0.11 Overlays Dual-Orientation Landscape Adaptations -->
+                        <!-- HERE Drive+ WP8.1 Overlays Dual-Orientation Landscape Adaptations -->
                         <Setter Target="DriveHubPortraitGrid.Visibility" Value="Collapsed" />
                         <Setter Target="DriveHubLandscapeGrid.Visibility" Value="Visible" />
                         <Setter Target="RouteOptColLandscape.Width" Value="0.78*" />
@@ -259,9 +261,14 @@
                                 <Button x:Name="SavePlaceStarBtn" Grid.Column="1" Width="38" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="SavePlaceStarBtn_Click">
                                     <TextBlock x:Name="SavePlaceStarGlyph" Text="&#x2605;" FontSize="18" Foreground="#F8AA2C" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Button>
-                                <!-- Extracted Original WP8.1 #A20025 LiveSight Eye Tile (tap for Directions) -->
-                                <Button x:Name="CalloutGoBtn" Grid.Column="2" Width="56" Height="56" Padding="0" Background="#A20025" BorderBrush="#000000" BorderThickness="2" Click="CalloutGoBtn_Click">
-                                    <Image Source="ms-appx:///Assets/OrigLiveSightEyeTile.png" Stretch="UniformToFill" />
+                                <!-- v0.0.12: 1-Tap HERE Blue Navigation Arrow Tile (launches Drive+ directly!) -->
+                                <Button x:Name="CalloutGoBtn" Grid.Column="2" Width="58" Height="58" Padding="0" Background="#124191" BorderBrush="#000000" BorderThickness="2" Click="CalloutGoBtn_Click">
+                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Canvas Width="28" Height="26" HorizontalAlignment="Center">
+                                            <Polygon Points="15,2 26,11 15,20 15,14 9,14 9,24 4,24 4,9 15,9" Fill="#FFFFFF" />
+                                        </Canvas>
+                                        <TextBlock Text="Drive+" FontSize="10" FontWeight="SemiBold" Foreground="#DCEEFF" HorizontalAlignment="Center" Margin="0,1,0,0" />
+                                    </StackPanel>
                                 </Button>
                             </Grid>
                         </Border>
@@ -419,7 +426,7 @@
                                     </Button>
                                 </StackPanel>
                                 <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,4,0" Width="46" Height="40" Padding="0" Background="Transparent" BorderThickness="0" Click="DirectionsMoreBtn_Click">
-                                    <TextBlock Text="&#x2022;&#x2022;&#x2022;" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                                    <TextBlock Text="&#x2022;&#x2022;&#x2022;" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Button>
                             </Grid>
                         </Grid>
@@ -627,7 +634,7 @@
                     <!-- WP8.1 Explore Nearby Category Tiles -->
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="18,0,18,10">
                         <StackPanel Orientation="Horizontal">
-                            <Button Padding="12,7" Margin="0,0,8,0" Background="#E67E22" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="restaurant" Content="Eat &amp; drink" />
+                            <Button Padding="12,7" Margin="0,0,8,0" Background="#E67E22" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="food" Content="Food" />
                             <Button Padding="12,7" Margin="0,0,8,0" Background="#20A2D2" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="fuel" Content="Fuel &amp; petrol" />
                             <Button Padding="12,7" Margin="0,0,8,0" Background="#2E9E47" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="atm" Content="ATM &amp; banks" />
                             <Button Padding="12,7" Background="#D93636" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="hospital" Content="Hospitals" />
@@ -716,7 +723,7 @@
                             </Border>
                         </Button>
                         <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,4,0" Width="46" Height="40" Padding="0" Background="Transparent" BorderThickness="0" Click="CloseCollectionsBtn_Click">
-                            <TextBlock Text="&#x2022;&#x2022;&#x2022;" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                            <TextBlock Text="&#x2022;&#x2022;&#x2022;" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Button>
                     </Grid>
                 </Grid>
@@ -744,13 +751,13 @@
             <Grid x:Name="MapBottomAppBar" Grid.Row="1" Grid.Column="0" Height="60" Background="#141414">
                 <StackPanel x:Name="MapAppBarIconsPanel" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <!-- Search Circle -->
-                    <Button x:Name="AppBarSearchBtn" Width="60" Height="52" Padding="0" Margin="6,0" Background="Transparent" BorderThickness="0" Click="AppBarSearchBtn_Click">
+                    <Button x:Name="AppBarSearchBtn" Width="56" Height="52" Padding="0" Margin="4,4" Background="Transparent" BorderThickness="0" Click="AppBarSearchBtn_Click">
                         <Border Width="42" Height="42" CornerRadius="21" BorderBrush="#FFFFFF" BorderThickness="2.5">
                             <SymbolIcon Symbol="Find" Foreground="#FFFFFF" />
                         </Border>
                     </Button>
                     <!-- Exact 400%-Zoom-Verified WP8.1 HERE Maps Middle Icon: Teardrop Pin + Dark Hole Over Chevron/Diamond Base -->
-                    <Button x:Name="AppBarDriveBtn" Width="60" Height="52" Padding="0" Margin="6,0" Background="Transparent" BorderThickness="0" Click="NavToDrive_Click">
+                    <Button x:Name="AppBarDriveBtn" Width="56" Height="52" Padding="0" Margin="4,4" Background="Transparent" BorderThickness="0" Click="NavToDrive_Click">
                         <Border Width="42" Height="42" CornerRadius="21" BorderBrush="#FFFFFF" BorderThickness="2.5">
                             <Canvas Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Polygon Points="8.88,11.99 19.12,11.99 14,19.5" Fill="#FFFFFF" />
@@ -761,7 +768,7 @@
                         </Border>
                     </Button>
                     <!-- Collections Circle -->
-                    <Button x:Name="AppBarCollectionsBtn" Width="60" Height="52" Padding="0" Margin="6,0" Background="Transparent" BorderThickness="0" Click="AppBarCollectionsBtn_Click">
+                    <Button x:Name="AppBarCollectionsBtn" Width="56" Height="52" Padding="0" Margin="4,4" Background="Transparent" BorderThickness="0" Click="AppBarCollectionsBtn_Click">
                         <Border Width="42" Height="42" CornerRadius="21" BorderBrush="#FFFFFF" BorderThickness="2.5">
                             <SymbolIcon Symbol="Favorite" Foreground="#FFFFFF" />
                         </Border>
@@ -778,7 +785,7 @@
                         Background="Transparent"
                         BorderThickness="0"
                         Click="AppBarMoreBtn_Click">
-                    <TextBlock Text="&#x2022;&#x2022;&#x2022;" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Top" />
+                    <TextBlock Text="&#x2022;&#x2022;&#x2022;" FontSize="18" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Button>
             </Grid>
         </Grid>
@@ -1060,16 +1067,21 @@
                     </Canvas>
                 </Canvas>
 
-                <!-- Right Edge 1:1 WP8.1 Translucent Dark-Slate Frosted Square Zoom Buttons (+ / -, matching 05_ Free Drive) -->
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <Border Width="42" Height="42" Background="#CC2B343B" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,0,6">
-                        <Button x:Name="DriveZoomInBtn" Width="40" Height="40" Padding="0" Background="Transparent" BorderThickness="0" Click="DriveZoomInBtn_Click">
-                            <TextBlock Text="+" FontSize="24" FontWeight="Light" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                <!-- Right Edge 1:1 WP8.1 Sleek 32x32 Translucent Zoom Buttons (Exact Mathematical Centered Vector Bars, 0.0px Drift!) -->
+                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <Border Width="32" Height="32" Background="#AA1C2228" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,0,2">
+                        <Button x:Name="DriveZoomInBtn" Width="30" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0" Click="DriveZoomInBtn_Click">
+                            <Canvas Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Rectangle Canvas.Left="1" Canvas.Top="6" Width="12" Height="2" Fill="#FFFFFF" />
+                                <Rectangle Canvas.Left="6" Canvas.Top="1" Width="2" Height="12" Fill="#FFFFFF" />
+                            </Canvas>
                         </Button>
                     </Border>
-                    <Border Width="42" Height="42" Background="#CC2B343B" BorderBrush="#44FFFFFF" BorderThickness="1">
-                        <Button x:Name="DriveZoomOutBtn" Width="40" Height="40" Padding="0" Background="Transparent" BorderThickness="0" Click="DriveZoomOutBtn_Click">
-                            <TextBlock Text="&#x2212;" FontSize="24" FontWeight="Light" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                    <Border Width="32" Height="32" Background="#AA1C2228" BorderBrush="#44FFFFFF" BorderThickness="1">
+                        <Button x:Name="DriveZoomOutBtn" Width="30" Height="30" Padding="0" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0" Click="DriveZoomOutBtn_Click">
+                            <Canvas Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Rectangle Canvas.Left="1" Canvas.Top="6" Width="12" Height="2" Fill="#FFFFFF" />
+                            </Canvas>
                         </Button>
                     </Border>
                 </StackPanel>
@@ -1286,7 +1298,7 @@
             </Grid>
 
             <!-- ================================================================= -->
-            <!-- v0.0.11 SCREEN 1: 1:1 WP8.1 HERE DRIVE+ METRO HUB (2x4 P / 4x2 L) -->
+            <!-- WP8.1 SCREEN 1: 1:1 WP8.1 HERE DRIVE+ METRO HUB (2x4 P / 4x2 L) -->
             <!-- ================================================================= -->
             <Grid x:Name="DriveHubOverlay" Canvas.ZIndex="52"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
@@ -1499,18 +1511,20 @@
                 <!-- Bottom Return Bar -->
                 <Grid Grid.Row="1" Background="#000000" BorderBrush="#303030" BorderThickness="0,1,0,0">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" Content="Back to Drive+" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#FFFFFF" FontSize="14" BorderThickness="0" Click="CloseDriveHubOverlays_Click" />
-                    <Button Grid.Column="1" Content="HERE Maps" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#38B5E6" FontSize="14" BorderThickness="0" Click="NavToMap_Click" />
-                    <Button Grid.Column="2" Content="Quick Options" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#CCCCCC" FontSize="14" BorderThickness="0" Click="DriveOpenQuickOptions_Click" />
+                    <Button x:Name="DriveHubEndNavBtn" Grid.Column="0" Content="End navigation" Padding="12,0" Margin="6,6,2,6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#9D030F" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold" BorderThickness="0" Click="DriveStopBtn_Click" />
+                    <Button Grid.Column="1" Content="Back to Drive+" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#FFFFFF" FontSize="13" BorderThickness="0" Click="CloseDriveHubOverlays_Click" />
+                    <Button Grid.Column="2" Content="HERE Maps" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#38B5E6" FontSize="13" BorderThickness="0" Click="NavToMap_Click" />
+                    <Button Grid.Column="3" Content="Quick Options" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#CCCCCC" FontSize="13" BorderThickness="0" Click="DriveOpenQuickOptions_Click" />
                 </Grid>
             </Grid>
 
             <!-- ================================================================= -->
-            <!-- v0.0.11 SCREEN 2: 1:1 WP8.1 ROUTE SETTINGS & OPTIMIZATION         -->
+            <!-- WP8.1 SCREEN 2: 1:1 WP8.1 ROUTE SETTINGS & OPTIMIZATION         -->
             <!-- ================================================================= -->
             <Grid x:Name="DriveRouteSettingsOverlay" Canvas.ZIndex="54"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
@@ -1667,7 +1681,7 @@
             </Grid>
 
             <!-- ================================================================= -->
-            <!-- v0.0.11 SCREEN 3: 1:1 WP8.1 FIND MY CAR (PORTRAIT + LANDSCAPE)    -->
+            <!-- WP8.1 SCREEN 3: 1:1 WP8.1 FIND MY CAR (PORTRAIT + LANDSCAPE)    -->
             <!-- ================================================================= -->
             <Grid x:Name="DriveFindMyCarOverlay" Canvas.ZIndex="54"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
@@ -1725,7 +1739,7 @@
             </Grid>
 
             <!-- ================================================================= -->
-            <!-- v0.0.11 SCREEN 4: 1:1 WP8.1 MY COMMUTE (PORTRAIT + LANDSCAPE)     -->
+            <!-- WP8.1 SCREEN 4: 1:1 WP8.1 MY COMMUTE (PORTRAIT + LANDSCAPE)     -->
             <!-- ================================================================= -->
             <Grid x:Name="DriveMyCommuteOverlay" Canvas.ZIndex="54"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
@@ -1776,7 +1790,7 @@
             </Grid>
 
             <!-- ================================================================= -->
-            <!-- v0.0.11 SCREEN 5: 1:1 WP8.1 HERE DRIVE+ SETTINGS                  -->
+            <!-- WP8.1 SCREEN 5: 1:1 WP8.1 HERE DRIVE+ SETTINGS                  -->
             <!-- ================================================================= -->
             <Grid x:Name="DriveSettingsOverlay" Canvas.ZIndex="54"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
@@ -1976,18 +1990,20 @@
                     </StackPanel>
                     <!-- WP8.1 Rectangular Overhanging-Thumb Toggle: Synchronise favourites automatically -->
                     <StackPanel Margin="0,0,0,26">
-                        <TextBlock Text="Synchronise favourites automatically" FontSize="15" Foreground="#A6A6A6" Margin="0,0,0,4" />
+                        <TextBlock Text="Offline favourites backup (no login required)" FontSize="15" Foreground="#A6A6A6" Margin="0,0,0,8" />
                         <Grid>
-                            <TextBlock x:Name="SyncFavsStateText" Text="Off" FontSize="25" FontWeight="SemiLight" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                            <Button HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="Wp8ToggleRow_Click" Tag="syncfavs">
-                                <Grid Width="74" Height="32">
-                                    <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                        <Rectangle x:Name="SyncFavsTrackFill" Margin="2" Fill="#1BA1E2" Visibility="Collapsed" />
-                                    </Border>
-                                    <Border x:Name="SyncFavsThumb" Width="14" Height="32" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
-                                </Grid>
-                            </Button>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="backup favorites" HorizontalAlignment="Stretch" Height="42" Background="#000000" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="2" FontSize="15" Click="BackupFavoritesBtn_Click" />
+                            <Button Grid.Column="2" Content="restore favorites" HorizontalAlignment="Stretch" Height="42" Background="#000000" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="2" FontSize="15" Click="RestoreFavoritesBtn_Click" />
                         </Grid>
+                        <!-- Hidden compat elements preserving existing code-behind hooks -->
+                        <TextBlock x:Name="SyncFavsStateText" Visibility="Collapsed" />
+                        <Rectangle x:Name="SyncFavsTrackFill" Visibility="Collapsed" />
+                        <Border x:Name="SyncFavsThumb" Visibility="Collapsed" />
                     </StackPanel>
 
                     <!-- 1:1 WP8.1 Chevron-Free 'Units' ListPicker (Sharp 2.5px White Border, 20px Regular Text) -->
@@ -2075,7 +2091,7 @@
                     </Grid>
                     <TextBlock Text="about" FontSize="52" FontWeight="SemiLight" Foreground="#FFFFFF" Margin="0,-6,0,24" />
 
-                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.11" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
+                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.12" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
                     <TextBlock Text="with map data HERE / OSM offline" FontSize="15" Foreground="#8C8C8C" Margin="0,2,0,30" />
 
                     <!-- Airy Unboxed SemiLight Links (Matching WP8.1 About Reference) -->

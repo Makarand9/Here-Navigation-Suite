@@ -57,7 +57,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(14);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.11");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.12");
             return c;
         }
 
@@ -399,6 +399,86 @@ namespace HereNavigationSuite.Services
                         queryLon = routePoints[idx][1];
                     }
                 }
+            }
+
+            // 0. Nearest-First Overpass API (1 km -> 3 km -> 10 km around exact GPS fix for India hotels/dhabas/food/fuel/ATM/hospitals!)
+            try
+            {
+                string ovFilter;
+                if (cat == "fuel" || cat == "petrol" || cat == "gas")
+                    ovFilter = "nwr[\"amenity\"=\"fuel\"](around:{0},{1:F5},{2:F5});";
+                else if (cat == "atm" || cat == "bank")
+                    ovFilter = "nwr[\"amenity\"~\"atm|bank\"](around:{0},{1:F5},{2:F5});";
+                else if (cat == "hospital" || cat == "clinic")
+                    ovFilter = "nwr[\"amenity\"~\"hospital|clinic|pharmacy|doctors\"](around:{0},{1:F5},{2:F5});";
+                else
+                    ovFilter = "nwr[\"amenity\"~\"restaurant|fast_food|cafe|food_court\"](around:{0},{1:F5},{2:F5});nwr[\"tourism\"~\"hotel|guest_house|motel\"](around:{0},{1:F5},{2:F5});nwr[\"name\"~\"Hotel|Dhaba|Mess|Bhojanalay|Restaurant|Cafe\",i](around:{0},{1:F5},{2:F5});";
+
+                int[] radii = new int[] { 1200, 3500, 10000 };
+                for (int ri = 0; ri < radii.Length && list.Count < 6; ri++)
+                {
+                    string qBody = "[out:json][timeout:8];(" + string.Format(CultureInfo.InvariantCulture, ovFilter, radii[ri], queryLat, queryLon) + ");out center 25;";
+                    string ovUrl = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(qBody);
+                    string ovJson = await Http.GetStringAsync(ovUrl);
+                    JsonObject ovRoot;
+                    if (JsonObject.TryParse(ovJson, out ovRoot) && ovRoot.ContainsKey("elements"))
+                    {
+                        JsonArray elems = ovRoot.GetNamedArray("elements");
+                        for (uint ei = 0; ei < elems.Count; ei++)
+                        {
+                            JsonObject el = elems.GetObjectAt(ei);
+                            double elLat = 0, elLon = 0;
+                            if (el.ContainsKey("lat") && el.ContainsKey("lon"))
+                            {
+                                elLat = el.GetNamedNumber("lat", 0);
+                                elLon = el.GetNamedNumber("lon", 0);
+                            }
+                            else if (el.ContainsKey("center"))
+                            {
+                                JsonObject ctr = el.GetNamedObject("center");
+                                elLat = ctr.GetNamedNumber("lat", 0);
+                                elLon = ctr.GetNamedNumber("lon", 0);
+                            }
+                            if (Math.Abs(elLat) < 0.001 && Math.Abs(elLon) < 0.001) continue;
+                            string title = defaultLabel;
+                            string addr = "";
+                            if (el.ContainsKey("tags"))
+                            {
+                                JsonObject tags = el.GetNamedObject("tags");
+                                if (tags.ContainsKey("name")) title = tags.GetNamedString("name", defaultLabel);
+                                else if (tags.ContainsKey("brand")) title = tags.GetNamedString("brand", defaultLabel);
+                                string street = tags.ContainsKey("addr:street") ? tags.GetNamedString("addr:street", "") : "";
+                                string city = tags.ContainsKey("addr:city") ? tags.GetNamedString("addr:city", "") : "";
+                                if (!string.IsNullOrEmpty(street) && !string.IsNullOrEmpty(city)) addr = street + ", " + city;
+                                else if (!string.IsNullOrEmpty(street)) addr = street;
+                                else if (!string.IsNullOrEmpty(city)) addr = city;
+                                else if (tags.ContainsKey("cuisine")) addr = tags.GetNamedString("cuisine", "");
+                                else if (tags.ContainsKey("tourism")) addr = tags.GetNamedString("tourism", "");
+                                else if (tags.ContainsKey("amenity")) addr = tags.GetNamedString("amenity", "");
+                            }
+                            bool dup = false;
+                            for (int di = 0; di < list.Count; di++)
+                            {
+                                if (HaversineKm(list[di].Lat, list[di].Lon, elLat, elLon) < 0.04) { dup = true; break; }
+                            }
+                            if (!dup)
+                            {
+                                list.Add(new PlaceResult { Title = title, Address = addr, Lat = elLat, Lon = elLon, Category = defaultLabel });
+                            }
+                        }
+                    }
+                }
+                if (list.Count > 0)
+                {
+                    DiagLog.Info("POI", "Overpass nearest-first returned " + list.Count + " results for " + cat);
+                    AttachDistanceAndSort(list, centerLat, centerLon, true);
+                    if (list.Count > 15) list.RemoveRange(15, list.Count - 15);
+                    return list;
+                }
+            }
+            catch (Exception exOv)
+            {
+                DiagLog.Warn("POI", "Overpass fallback: " + FormatEx(exOv));
             }
 
             // 1. Primary (Proven W10M Engine): TomTom Search v2 (radius=15000, categorySet=7397,7328 for ATM)
