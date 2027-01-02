@@ -341,7 +341,19 @@ namespace HereNavigationSuite
         {
             double dx = e.Cumulative.Translation.X;
             double dy = e.Cumulative.Translation.Y;
-            if (Math.Abs(dx) < 36 || Math.Abs(dx) < Math.Abs(dy) * 1.1) return;
+            bool isLand = Window.Current != null && Window.Current.Bounds.Width >= 500;
+            bool isRightDockedBar = isLand && (sender == MapBottomAppBar || sender == TransitHubAppBar);
+
+            int step = 0;
+            if (Math.Abs(dx) >= 36 && Math.Abs(dx) > Math.Abs(dy) * 1.1)
+            {
+                step = dx < 0 ? 1 : -1;
+            }
+            else if (isRightDockedBar && Math.Abs(dy) >= 44 && Math.Abs(dy) > Math.Abs(dx) * 1.1)
+            {
+                step = dy < 0 ? 1 : -1;
+            }
+            if (step == 0) return;
             e.Handled = true;
 
             string cur = _activeView;
@@ -351,11 +363,9 @@ namespace HereNavigationSuite
             }
             int idx = Array.IndexOf(_suiteViewOrder, cur);
             if (idx < 0) idx = 0;
-            int nextIdx = dx < 0
-                ? (idx + 1) % _suiteViewOrder.Length
-                : (idx - 1 + _suiteViewOrder.Length) % _suiteViewOrder.Length;
+            int nextIdx = (idx + step + _suiteViewOrder.Length) % _suiteViewOrder.Length;
             string nextView = _suiteViewOrder[nextIdx];
-            DiagLog.Info("SUITE_SWIPE", string.Format(CultureInfo.InvariantCulture, "Bottom-bar swipe dx={0:F0} dy={1:F0}: {2} -> {3}", dx, dy, cur, nextView));
+            DiagLog.Info("SUITE_SWIPE", string.Format(CultureInfo.InvariantCulture, "Bar swipe (land={0}) dx={1:F0} dy={2:F0}: {3} -> {4}", isLand, dx, dy, cur, nextView));
             await NavigateToSuiteViewAsync(nextView);
         }
 
@@ -2633,7 +2643,6 @@ namespace HereNavigationSuite
 
             // 1:1 WP8.1 overspeed alert: ONLY the Speed + Limit cell turns exact sampled #9D030F red; Col 2 (#242424) & Col 3 (#1F1F1F) stay charcoal!
             bool overspeed = speed > (_speedLimitKmh + AppSettings.SpeedLimitToleranceKmh);
-            bool hasRoute = (_activeRoute != null && _activeRoute.Success);
             var speedCellBg = new SolidColorBrush(overspeed ? Color.FromArgb(0xFF, 0x9D, 0x03, 0x0F) : Colors.Black);
             if (DriveSpeedCell != null) DriveSpeedCell.Background = speedCellBg;
             if (DriveDistCell != null) DriveDistCell.Background = new SolidColorBrush(hasRoute ? Color.FromArgb(0xFF, 0x24, 0x24, 0x24) : Colors.Black);
@@ -4980,7 +4989,7 @@ namespace HereNavigationSuite
             ClearActiveRouteAndPlace();
             if (DriveBarEndNavBtn != null) DriveBarEndNavBtn.Visibility = Visibility.Collapsed;
             if (DriveLandEndNavBtn != null) DriveLandEndNavBtn.Visibility = Visibility.Collapsed;
-            UpdateDriveHud();
+            UpdateDriveHudAndTelemetry();
             ShowToastAsync("Navigation ended");
             await RenderDriveAsync();
         }
