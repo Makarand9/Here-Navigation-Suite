@@ -3933,6 +3933,9 @@ namespace HereNavigationSuite
             if (DriveColorsValText != null)
                 DriveColorsValText.Text = cm == "day" ? "Day" : (cm == "night" ? "Night" : (cm == "moto_night" ? "Motorcycle Night" : "Auto (Day / Night / Moto Night)"));
             ApplyWp8ToggleVisual(DsSpeedAlertFill, DsSpeedAlertThumb, DriveSpeedAlertValText, AppSettings.SpeedLimitAlertEnabled,
+            if (DsHazardAlertValText != null) DsHazardAlertValText.Text = AppSettings.HazardAlertsEnabled ? "On  (voice + HUD alert at 450 m)" : "Off";
+            if (DsHazardAlertFill != null) DsHazardAlertFill.Visibility = AppSettings.HazardAlertsEnabled ? Visibility.Visible : Visibility.Collapsed;
+            if (DsHazardAlertThumb != null) DsHazardAlertThumb.HorizontalAlignment = AppSettings.HazardAlertsEnabled ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 "On  (+" + AppSettings.SpeedLimitToleranceKmh + " km/h tolerance)", "Off");
             ApplyWp8ToggleVisual(DsLandmarksFill, DsLandmarksThumb, DriveLandmarksValText, AppSettings.Show3DLandmarks, "Show on 3D map", "Hidden");
         }
@@ -3949,6 +3952,13 @@ namespace HereNavigationSuite
             string cm = AppSettings.DriveMapColorMode;
             AppSettings.DriveMapColorMode = cm == "auto" ? "day" : (cm == "day" ? "night" : (cm == "night" ? "moto_night" : "auto"));
             SyncDriveSettingsUi();
+        }
+
+        private void ToggleHazardAlert_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.HazardAlertsEnabled = !AppSettings.HazardAlertsEnabled;
+            SyncUiFromSettings();
+            DiagLog.Info("SETTINGS", "HazardAlertsEnabled=" + AppSettings.HazardAlertsEnabled);
         }
 
         private void ToggleSpeedAlert_Click(object sender, RoutedEventArgs e)

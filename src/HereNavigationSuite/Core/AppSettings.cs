@@ -160,7 +160,7 @@ namespace HereNavigationSuite.Core
         public static bool HazardAlertsEnabled
         {
             get { return GetBool("HazardAlertsEnabled", true); }
-            set { SetBool("HazardAlertsEnabled", value); }
+            set { Local.Values["HazardAlertsEnabled"] = value; }
         }
 
         public static bool VoiceGuidanceEnabled

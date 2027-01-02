@@ -1291,7 +1291,6 @@ namespace HereNavigationSuite.Services
                     var plan = new RoutePlan
                     {
                         Success = true,
-                        Provider = "OSRM Multi-Stop",
                         RouteLabel = "Via " + waypoints.Count + " stop" + (waypoints.Count > 1 ? "s" : ""),
                         TotalDistanceMeters = rObj.GetNamedNumber("distance", 0),
                         TotalDurationSeconds = rObj.GetNamedNumber("duration", 0)
@@ -1349,7 +1348,6 @@ namespace HereNavigationSuite.Services
                                     RoadName = road,
                                     Action = mType + "_" + mMod,
                                     DistanceMeters = sDist,
-                                    DurationSeconds = sDur,
                                     Lat = sLat,
                                     Lon = sLon
                                 });

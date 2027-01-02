@@ -1136,7 +1136,7 @@
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Top"
-                        Margin="12,10,12,0"
+                        Margin="108,10,54,0" MaxWidth="260"
                         Background="#E6B80F0A"
                         BorderBrush="#FFFFFFFF"
                         BorderThickness="1.5"
@@ -1943,6 +1943,22 @@
                                     </Grid>
                                 </Button>
                             </Grid>
+
+                        <!-- v0.0.18 Proactive Speed Camera, Toll Plaza & Railway Crossing Alerts (Uniform WP8.1 74x32 Toggle) -->
+                        <Grid Margin="0,0,0,18">
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,84,0">
+                                <TextBlock Text="Speed camera, toll &amp; rail alerts" FontSize="20" FontWeight="Light" Foreground="#FFFFFF" />
+                                <TextBlock x:Name="DsHazardAlertValText" Text="On  (voice + HUD alert at 450 m)" FontSize="14" Foreground="#A6A6A6" />
+                            </StackPanel>
+                            <Button HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="ToggleHazardAlert_Click">
+                                <Grid Width="74" Height="32">
+                                    <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                        <Rectangle x:Name="DsHazardAlertFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
+                                    </Border>
+                                    <Border x:Name="DsHazardAlertThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
+                                </Grid>
+                            </Button>
+                        </Grid>
                         </Border>
                         <Border BorderBrush="#2E2E2E" BorderThickness="0,1,0,0" Padding="0,12">
                             <Grid>
