@@ -3,10 +3,10 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="#000000"
-    RequestedTheme="Dark">
+    RequestedTheme="Dark"
+    FontFamily="Segoe WP">
 
-    <Grid x:Name="RootLayout" Background="#000000"
-      FontFamily="Segoe WP">
+    <Grid x:Name="RootLayout" Background="#000000">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup x:Name="OrientationStates">
                 <VisualState x:Name="PortraitState">
