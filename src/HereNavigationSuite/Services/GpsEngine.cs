@@ -148,6 +148,8 @@ namespace HereNavigationSuite.Services
             if (acc > 2500) return;
 
             double speedMs = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value) && !double.IsInfinity(coord.Speed.Value)) ? coord.Speed.Value : 0.0;
+            // Reject impossible A-GPS / cell-tower speed spikes (e.g. 1180 km/h) and sub-walking drift
+            if (speedMs < 0.4 || speedMs > 65.0 || acc > 100.0) speedMs = 0.0;
             double rawHeading = (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && !double.IsInfinity(coord.Heading.Value) && speedMs >= 1.2)
                 ? coord.Heading.Value
                 : _smoothedCompass;

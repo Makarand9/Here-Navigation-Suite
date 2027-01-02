@@ -93,12 +93,13 @@ namespace HereNavigationSuite.Services
     public static class HereApiService
     {
         private static readonly HttpClient Http = CreateClient();
+        public static string LastPoiProviderUsed = "OSM";
 
         private static HttpClient CreateClient()
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(14);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.13");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.14");
             return c;
         }
 
@@ -419,7 +420,7 @@ namespace HereNavigationSuite.Services
             else
             {
                 tomTomQuery = "restaurant";
-                hereCategoryId = "100-1000-0000";
+                hereCategoryId = "100-1000-0000,500-5000-0000";
                 defaultLabel = "Restaurant / Food";
                 photonTerms = new string[] { "hotel", "restaurant", "cafe" };
                 nominatimAmenity = "[restaurant]";
@@ -511,10 +512,14 @@ namespace HereNavigationSuite.Services
                 }
                 if (list.Count > 0)
                 {
-                    DiagLog.Info("POI", "Overpass nearest-first returned " + list.Count + " results for " + cat);
-                    AttachDistanceAndSort(list, centerLat, centerLon, true);
-                    if (list.Count > 15) list.RemoveRange(15, list.Count - 15);
-                    return list;
+                    DiagLog.Info("POI", "Overpass OSM returned " + list.Count + " results for " + cat);
+                    LastPoiProviderUsed = "OpenStreetMap";
+                    bool hasCommercialKey = !string.IsNullOrWhiteSpace(AppSettings.HereApiKey) || !string.IsNullOrWhiteSpace(AppSettings.TomTomApiKey);
+                    if (!hasCommercialKey && list.Count >= 6)
+                    {
+                        AttachDistanceAndSort(list, centerLat, centerLon, true);
+                        return list;
+                    }
                 }
             }
             catch (Exception exOv)
@@ -582,7 +587,7 @@ namespace HereNavigationSuite.Services
             }
 
             // 2. Primary 2: HERE Browse API v1 (when HERE API key is configured & within monthly quota)
-            if (list.Count < 4 && !string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Search"))
+            if (!string.IsNullOrWhiteSpace(AppSettings.HereApiKey) && AppSettings.CanConsumeQuota("Search"))
             {
                 try
                 {

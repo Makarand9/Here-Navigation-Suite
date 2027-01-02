@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Windows.Data.Json;
 using Windows.Devices.Power;
+using Windows.Devices.Enumeration;
+using Windows.Media.Capture;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
@@ -172,6 +174,12 @@ namespace HereNavigationSuite
 
         private void OnBackRequested(object sender, BackRequestedEventArgs e)
         {
+            if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
+            {
+                CloseLiveSight_Click(null, null);
+                e.Handled = true;
+                return;
+            }
             if (HudOverlay.Visibility == Visibility.Visible)
             {
                 HudOverlay.Visibility = Visibility.Collapsed;
@@ -289,6 +297,66 @@ namespace HereNavigationSuite
         {
             SwitchActiveView("transit");
             await OpenHereTransitHubAsync();
+        }
+
+        private static readonly string[] _suiteViewOrder = new string[] { "map", "drive", "transit", "offline", "settings", "about" };
+
+        private async Task NavigateToSuiteViewAsync(string targetView)
+        {
+            if (string.IsNullOrEmpty(targetView)) return;
+            if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
+            {
+                await StopLiveSightCameraAsync();
+                LiveSightOverlay.Visibility = Visibility.Collapsed;
+            }
+            if (DriveHubOverlay != null) DriveHubOverlay.Visibility = Visibility.Collapsed;
+            if (DriveSettingsOverlay != null) DriveSettingsOverlay.Visibility = Visibility.Collapsed;
+            if (DriveRouteSettingsOverlay != null) DriveRouteSettingsOverlay.Visibility = Visibility.Collapsed;
+            if (DriveFindMyCarOverlay != null) DriveFindMyCarOverlay.Visibility = Visibility.Collapsed;
+            if (DriveMyCommuteOverlay != null) DriveMyCommuteOverlay.Visibility = Visibility.Collapsed;
+            if (HudOverlay != null) HudOverlay.Visibility = Visibility.Collapsed;
+
+            SwitchActiveView(targetView);
+            if (targetView == "transit")
+            {
+                await OpenHereTransitHubAsync();
+            }
+            else if (targetView == "about")
+            {
+                if (VersionStatusText != null) VersionStatusText.Text = "version " + UpdateService.CurrentVersion;
+                if (DiagLogBox != null) DiagLogBox.Text = DiagLog.GetAllText();
+            }
+        }
+
+        private async void SuiteTabNav_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string target = btn != null ? (btn.Tag as string) : null;
+            if (string.IsNullOrEmpty(target)) return;
+            DiagLog.Info("SUITE_TAB", "Tapped named suite tab -> " + target);
+            await NavigateToSuiteViewAsync(target);
+        }
+
+        private async void SuiteBottomBar_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            double dx = e.Cumulative.Translation.X;
+            double dy = e.Cumulative.Translation.Y;
+            if (Math.Abs(dx) < 36 || Math.Abs(dx) < Math.Abs(dy) * 1.1) return;
+            e.Handled = true;
+
+            string cur = _activeView;
+            if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
+            {
+                cur = "offline";
+            }
+            int idx = Array.IndexOf(_suiteViewOrder, cur);
+            if (idx < 0) idx = 0;
+            int nextIdx = dx < 0
+                ? (idx + 1) % _suiteViewOrder.Length
+                : (idx - 1 + _suiteViewOrder.Length) % _suiteViewOrder.Length;
+            string nextView = _suiteViewOrder[nextIdx];
+            DiagLog.Info("SUITE_SWIPE", string.Format(CultureInfo.InvariantCulture, "Bottom-bar swipe dx={0:F0} dy={1:F0}: {2} -> {3}", dx, dy, cur, nextView));
+            await NavigateToSuiteViewAsync(nextView);
         }
 
         private void AppBarMoreBtn_Click(object sender, RoutedEventArgs e)
@@ -1156,7 +1224,7 @@ namespace HereNavigationSuite
             double h = DriveMapViewport != null && DriveMapViewport.ActualHeight > 20 ? DriveMapViewport.ActualHeight : 440.0;
 
             DrivePerspectiveHost.Margin = is3D ? new Thickness(-160, -180, -160, 0) : new Thickness(0);
-            DriveTransformHost.Margin = is3D ? new Thickness(160, 180, 0, 0) : new Thickness(0);
+            DriveTransformHost.Margin = is3D ? new Thickness(160, 180, 160, 0) : new Thickness(0);
             if (is3D)
             {
                 DrivePlaneProjection.RotationX = -42.0;
@@ -1720,11 +1788,11 @@ namespace HereNavigationSuite
             MapGpsRing.Fill = green;
             if (MapGpsCompassWedge != null)
             {
-                MapGpsCompassWedge.Visibility = (_gpsLockMode == 2) ? Visibility.Visible : Visibility.Collapsed;
+                MapGpsCompassWedge.Visibility = (_gpsLockMode == 1 || _gpsLockMode == 2) ? Visibility.Visible : Visibility.Collapsed;
             }
             if (MapGpsWedgeRotate != null)
             {
-                MapGpsWedgeRotate.Angle = (_gpsLockMode == 2) ? _mapHeadingDeg : 0.0;
+                MapGpsWedgeRotate.Angle = (_gpsLockMode == 2) ? -_mapHeadingDeg : _liveCompassHeadingDeg;
             }
         }
 
@@ -1895,20 +1963,39 @@ namespace HereNavigationSuite
             await RenderMapAsync();
         }
 
+        private double _liveCompassHeadingDeg = 0.0;
+
         private async void OnCompassHeadingUpdated(double headingDeg)
         {
+            _liveCompassHeadingDeg = headingDeg;
             await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
             {
                 try
                 {
-                    if (_activeView == "map" && _gpsLockMode == 2)
+                    if (_activeView == "map")
                     {
-                        _mapHeadingDeg = headingDeg;
-                        MapLiveTransform.Rotation = -headingDeg;
-                        MapCompassNeedleRotate.Angle = -headingDeg;
+                        if (_gpsLockMode == 2)
+                        {
+                            _mapHeadingDeg = headingDeg;
+                            MapLiveTransform.Rotation = -headingDeg;
+                            if (MapCompassNeedleRotate != null) MapCompassNeedleRotate.Angle = -headingDeg;
+                            if (MapGpsWedgeRotate != null) MapGpsWedgeRotate.Angle = -headingDeg;
+                        }
+                        else if (_gpsLockMode == 1)
+                        {
+                            if (MapGpsCompassWedge != null) MapGpsCompassWedge.Visibility = Visibility.Visible;
+                            if (MapGpsWedgeRotate != null) MapGpsWedgeRotate.Angle = headingDeg;
+                        }
+                    }
+                    if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
+                    {
+                        RenderLiveSightArOverlay();
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("COMPASS", "Heading UI update error: " + ex.Message);
+                }
             });
         }
 
@@ -2536,6 +2623,9 @@ namespace HereNavigationSuite
             string speedStr = speedInt.ToString(CultureInfo.InvariantCulture);
 
             DriveSpeedText.Text = speedStr;
+            bool hasRoute = (_activeRoute != null && _activeRoute.Success);
+            if (DriveBarEndNavBtn != null) DriveBarEndNavBtn.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
+            if (DriveLandEndNavBtn != null) DriveLandEndNavBtn.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
             DriveLandSpeedText.Text = speedStr;
             DriveLimitText.Text = ((int)_speedLimitKmh).ToString(CultureInfo.InvariantCulture);
             DriveLandLimitText.Text = ((int)_speedLimitKmh).ToString(CultureInfo.InvariantCulture);
@@ -3029,6 +3119,7 @@ namespace HereNavigationSuite
         // =========================================================================
         private async Task RefreshOfflineStatsAsync()
         {
+            if (OfflineUseToggleText != null) OfflineUseToggleText.Text = "Use downloaded maps offline: " + (AppSettings.UseAppOffline ? "On" : "Off");
             var stats = await TileCacheService.GetCacheStatsAsync();
             double mb = stats.Item2 / (1024.0 * 1024.0);
             OfflineCacheStatsText.Text = string.Format(CultureInfo.InvariantCulture, "Cached tiles: {0} ({1:F2} MB raw PNG)", stats.Item1, mb);
@@ -3581,7 +3672,7 @@ namespace HereNavigationSuite
         {
             if (AboutDetailText != null)
             {
-                AboutDetailText.Text = "v0.0.13: Milestone 4 — Full 1:1 WP8.1 HERE Transit Suite (all 5 screens: Plan Route & Nearby Panorama with exact 600%-verified Bus Logo & half-cut RE Transit header, Gantt Departure Timeline, Journey Details vertical color-coded rail, Interactive Transit Map with speech-bubble blue bus stop pins & leg pivot, and Offline Transit Settings), Dual-Orientation Portrait & Landscape, HERE Transit v8 API + Overpass nearby bus/train stops. | v0.0.12: Real-device Lumia 930 fixes — HERE Blue Drive+ navigation tile on Place Callout, 1-tap End navigation on Drive+ Hub, 2D/3D Compass route-line clipping fix, 3x faster Drive+ zoom (~24 vs 72 tiles), sleek centered 32x32 WP8.1 +/- zoom buttons, Food + Overpass 1-10 km nearest-first POI search, offline JSON Favorites backup/restore, and Segoe WP typography. | v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
+                AboutDetailText.Text = "v0.0.14: Native Windows 10 Mobile horizontal swipe gestures (TranslateX,System) across all HERE Transit screens — swipe Left/Right between PLAN ROUTE and NEARBY panorama, swipe between departures in Journey Details, and swipe between legs in Transit Map pivot card. | v0.0.13: Milestone 4 — Full 1:1 WP8.1 HERE Transit Suite (all 5 screens: Plan Route & Nearby Panorama with exact 600%-verified Bus Logo & half-cut RE Transit header, Gantt Departure Timeline, Journey Details vertical color-coded rail, Interactive Transit Map with speech-bubble blue bus stop pins & leg pivot, and Offline Transit Settings), Dual-Orientation Portrait & Landscape, HERE Transit v8 API + Overpass nearby bus/train stops. | v0.0.12: Real-device Lumia 930 fixes — HERE Blue Drive+ navigation tile on Place Callout, 1-tap End navigation on Drive+ Hub, 2D/3D Compass route-line clipping fix, 3x faster Drive+ zoom (~24 vs 72 tiles), sleek centered 32x32 WP8.1 +/- zoom buttons, Food + Overpass 1-10 km nearest-first POI search, offline JSON Favorites backup/restore, and Segoe WP typography. | v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
             }
         }
 
@@ -3830,6 +3921,62 @@ namespace HereNavigationSuite
                     Grid.SetColumn(TransitSetBlock2, 0);
                 }
             }
+        }
+
+
+        private void TransitHub_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            double dx = e.Cumulative.Translation.X;
+            double dy = e.Cumulative.Translation.Y;
+            if (Math.Abs(dx) < 42 || Math.Abs(dx) < Math.Abs(dy) * 1.1) return;
+            bool isLand = Window.Current != null && Window.Current.Bounds.Width >= 500;
+            if (isLand) return;
+            string prev = _transitHubTab;
+            if (dx < 0)
+            {
+                // Swipe Left -> next panorama pane (PLAN ROUTE <-> NEARBY wrap-around like WP8.1 Panorama!)
+                _transitHubTab = (_transitHubTab == "plan") ? "nearby" : "plan";
+            }
+            else
+            {
+                // Swipe Right -> previous panorama pane (NEARBY <-> PLAN ROUTE wrap-around!)
+                _transitHubTab = (_transitHubTab == "nearby") ? "plan" : "nearby";
+            }
+            DiagLog.Info("TRANSIT", string.Format(CultureInfo.InvariantCulture, "Hub horizontal swipe dx={0:F0} dy={1:F0}: {2} -> {3}", dx, dy, prev, _transitHubTab));
+            UpdateTransitHubTabs();
+        }
+
+        private void TransitJd_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            double dx = e.Cumulative.Translation.X;
+            double dy = e.Cumulative.Translation.Y;
+            if (Math.Abs(dx) < 42 || Math.Abs(dx) < Math.Abs(dy) * 1.1) return;
+            if (_transitItineraries.Count <= 1) return;
+            int prev = _transitSelectedItinIdx;
+            if (dx < 0)
+                _transitSelectedItinIdx = (_transitSelectedItinIdx + 1) % _transitItineraries.Count;
+            else
+                _transitSelectedItinIdx = (_transitSelectedItinIdx - 1 + _transitItineraries.Count) % _transitItineraries.Count;
+            _transitSelectedLegIdx = 0;
+            DiagLog.Info("TRANSIT", string.Format(CultureInfo.InvariantCulture, "JourneyDetails horizontal swipe dx={0:F0}: itin {1} -> {2}", dx, prev, _transitSelectedItinIdx));
+            RenderTransitJourneyDetails();
+        }
+
+        private async void TransitMapCard_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            double dx = e.Cumulative.Translation.X;
+            double dy = e.Cumulative.Translation.Y;
+            if (Math.Abs(dx) < 42 || Math.Abs(dx) < Math.Abs(dy) * 1.1) return;
+            if (_transitItineraries.Count == 0) return;
+            var itin = _transitItineraries[_transitSelectedItinIdx];
+            if (itin.Legs.Count <= 1) return;
+            int prev = _transitSelectedLegIdx;
+            if (dx < 0)
+                _transitSelectedLegIdx = (_transitSelectedLegIdx + 1) % itin.Legs.Count;
+            else
+                _transitSelectedLegIdx = (_transitSelectedLegIdx - 1 + itin.Legs.Count) % itin.Legs.Count;
+            DiagLog.Info("TRANSIT", string.Format(CultureInfo.InvariantCulture, "TransitMap leg swipe dx={0:F0}: leg {1} -> {2}", dx, prev, _transitSelectedLegIdx));
+            await RenderTransitMapAsync();
         }
 
         private void TransitTabPlan_Click(object sender, RoutedEventArgs e) { _transitHubTab = "plan"; UpdateTransitHubTabs(); }
@@ -4504,17 +4651,9 @@ namespace HereNavigationSuite
             ShowToastAsync("Transit lines map layer active");
         }
 
-        private void TransitLiveSightTile_Click(object sender, RoutedEventArgs e)
+        private async void TransitLiveSightTile_Click(object sender, RoutedEventArgs e)
         {
-            if (_transitNearbyStops.Count > 0)
-            {
-                var st = _transitNearbyStops[0];
-                ShowToastAsync("LiveSight Radar: nearest stop " + st.Name + " (" + FormatTransitDistance(st.DistanceMeters) + ")");
-            }
-            else
-            {
-                ShowToastAsync("LiveSight Radar: scanning nearby transit stops...");
-            }
+            await LaunchLiveSightAsync("transit");
         }
 
         private async void TransitRefreshNearby_Click(object sender, RoutedEventArgs e)
@@ -4596,6 +4735,405 @@ namespace HereNavigationSuite
             if (TransitSuggestList != null) { TransitSuggestList.Children.Clear(); TransitSuggestList.Visibility = Visibility.Collapsed; }
             _transitItineraries.Clear();
             ShowToastAsync("HERE Transit history cleared");
+        }
+
+
+        // =========================================================================
+        // REAL HERE LIVESIGHT AR VIEWFINDER (MediaCapture + Live Compass Bearing)
+        // =========================================================================
+        private MediaCapture _liveSightCapture;
+        private List<PlaceResult> _liveSightPois = new List<PlaceResult>();
+        private string _liveSightFilter = "all";
+
+        private async void OpenLiveSight_Click(object sender, RoutedEventArgs e)
+        {
+            if (MapAppBarMenuDrawer != null) MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
+            await LaunchLiveSightAsync("all");
+        }
+
+        private async Task LaunchLiveSightAsync(string filter)
+        {
+            _liveSightFilter = filter;
+            if (LiveSightOverlay == null) return;
+            LiveSightOverlay.Visibility = Visibility.Visible;
+            if (LiveSightStatusText != null) LiveSightStatusText.Text = "Starting camera & scanning nearby " + filter + "...";
+            DiagLog.Info("LIVESIGHT", "Launching LiveSight AR filter=" + filter);
+
+            if (LsOfflinePill != null) LsOfflinePill.Background = new SolidColorBrush(AppSettings.UseAppOffline ? Color.FromArgb(255, 73, 209, 197) : Color.FromArgb(255, 70, 74, 80));
+            if (LsOfflineThumb != null) LsOfflineThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            try { var st = await TileCacheService.GetCacheStatsAsync(); if (LiveSightStorageText != null) LiveSightStorageText.Text = string.Format(CultureInfo.InvariantCulture, "Storage: Internal ({0:F1} MB • {1} tiles)", st.Item2 / (1024.0 * 1024.0), st.Item1); } catch (Exception exSt) { DiagLog.Warn("LIVESIGHT", exSt.Message); }
+            await StartLiveSightCameraAsync();
+            await LoadLiveSightPoisAsync(filter);
+            RenderLiveSightArOverlay();
+        }
+
+        private async Task StartLiveSightCameraAsync()
+        {
+            try
+            {
+                await StopLiveSightCameraAsync();
+                var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
+                DeviceInformation backCam = null;
+                foreach (var d in devices)
+                {
+                    if (d.EnclosureLocation != null && d.EnclosureLocation.Panel == Windows.Devices.Enumeration.Panel.Back)
+                    {
+                        backCam = d;
+                        break;
+                    }
+                }
+                _liveSightCapture = new MediaCapture();
+                var settings = new MediaCaptureInitializationSettings { StreamingCaptureMode = StreamingCaptureMode.Video };
+                if (backCam != null) settings.VideoDeviceId = backCam.Id;
+                await _liveSightCapture.InitializeAsync(settings);
+                if (LiveSightPreview != null)
+                {
+                    LiveSightPreview.Source = _liveSightCapture;
+                    await _liveSightCapture.StartPreviewAsync();
+                }
+                DiagLog.Info("LIVESIGHT", "Camera preview started (backCam=" + (backCam != null) + ")");
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("LIVESIGHT", "Camera preview unavailable, using Compass Radar AR fallback: " + ex.Message);
+                if (LiveSightStatusText != null) LiveSightStatusText.Text = "Compass AR mode (camera busy/denied)";
+            }
+        }
+
+        private async Task StopLiveSightCameraAsync()
+        {
+            try
+            {
+                if (_liveSightCapture != null)
+                {
+                    if (LiveSightPreview != null) LiveSightPreview.Source = null;
+                    try { await _liveSightCapture.StopPreviewAsync(); } catch (Exception exStop) { DiagLog.Warn("LIVESIGHT", "StopPreview: " + exStop.Message); }
+                    _liveSightCapture.Dispose();
+                    _liveSightCapture = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("LIVESIGHT", "Camera cleanup error: " + ex.Message);
+            }
+        }
+
+        private async void CloseLiveSight_Click(object sender, RoutedEventArgs e)
+        {
+            await StopLiveSightCameraAsync();
+            if (LiveSightOverlay != null) LiveSightOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private async void LiveSightFilter_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string tag = btn != null && btn.Tag != null ? btn.Tag.ToString() : "all";
+            _liveSightFilter = tag;
+            if (LiveSightStatusText != null) LiveSightStatusText.Text = "Scanning " + tag + "...";
+            await LoadLiveSightPoisAsync(tag);
+            RenderLiveSightArOverlay();
+        }
+
+        private async Task LoadLiveSightPoisAsync(string filter)
+        {
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            _liveSightPois.Clear();
+
+            try
+            {
+                if (filter == "transit" || filter == "all")
+                {
+                    var stops = await HereApiService.GetNearbyTransitStopsAsync(lat, lon);
+                    foreach (var st in stops)
+                    {
+                        _liveSightPois.Add(new PlaceResult { Title = st.Name, Address = st.Lines, Lat = st.Lat, Lon = st.Lon, Category = "Transit" });
+                    }
+                }
+                if (filter == "food" || filter == "all")
+                {
+                    var foods = await HereApiService.SearchAlongRouteAsync("food", lat, lon, null);
+                    foreach (var f in foods) _liveSightPois.Add(f);
+                }
+                if (filter == "fuel")
+                {
+                    var fuels = await HereApiService.SearchAlongRouteAsync("fuel", lat, lon, null);
+                    foreach (var f in fuels) _liveSightPois.Add(f);
+                }
+                if (LiveSightStatusText != null)
+                {
+                    LiveSightStatusText.Text = _liveSightPois.Count + " places in AR (" + Math.Round(_liveCompassHeadingDeg) + " deg • " + HereApiService.LastPoiProviderUsed + ")";
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("LIVESIGHT", "POI load failed: " + ex.Message);
+            }
+        }
+
+        private static double ComputeBearingDeg(double lat1, double lon1, double lat2, double lon2)
+        {
+            double r1 = lat1 * Math.PI / 180.0;
+            double r2 = lat2 * Math.PI / 180.0;
+            double dLon = (lon2 - lon1) * Math.PI / 180.0;
+            double y = Math.Sin(dLon) * Math.Cos(r2);
+            double x = Math.Cos(r1) * Math.Sin(r2) - Math.Sin(r1) * Math.Cos(r2) * Math.Cos(dLon);
+            return (Math.Atan2(y, x) * 180.0 / Math.PI + 360.0) % 360.0;
+        }
+
+        private void RenderLiveSightArOverlay()
+        {
+            if (LiveSightArCanvas == null || LiveSightOverlay == null) return;
+            LiveSightArCanvas.Children.Clear();
+            double w = LiveSightOverlay.ActualWidth > 60 ? LiveSightOverlay.ActualWidth : 360;
+            double h = LiveSightOverlay.ActualHeight > 60 ? LiveSightOverlay.ActualHeight : 640;
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+
+            // Update radar dots
+            if (LiveSightRadarCanvas != null)
+            {
+                while (LiveSightRadarCanvas.Children.Count > 4) LiveSightRadarCanvas.Children.RemoveAt(LiveSightRadarCanvas.Children.Count - 1);
+            }
+
+            if (LiveSightStatusText != null)
+            {
+                LiveSightStatusText.Text = _liveSightPois.Count + " places • Heading " + ((int)Math.Round(_liveCompassHeadingDeg)) + "°";
+            }
+
+            int lane = 0;
+            foreach (var p in _liveSightPois)
+            {
+                double distKm = HereApiService.HaversineKm(lat, lon, p.Lat, p.Lon);
+                double brg = ComputeBearingDeg(lat, lon, p.Lat, p.Lon);
+                double diff = ((brg - _liveCompassHeadingDeg + 540.0) % 360.0) - 180.0;
+
+                // Mini-radar dot
+                if (LiveSightRadarCanvas != null)
+                {
+                    double rr = Math.Min(26.0, Math.Max(6.0, distKm * 6.0));
+                    double rad = (diff - 90.0) * Math.PI / 180.0;
+                    var rdot = new Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromArgb(255, 255, 215, 0)) };
+                    Canvas.SetLeft(rdot, 30 + rr * Math.Cos(rad));
+                    Canvas.SetTop(rdot, 30 + rr * Math.Sin(rad));
+                    LiveSightRadarCanvas.Children.Add(rdot);
+                }
+
+                // Project within +-42 deg camera FOV
+                if (Math.Abs(diff) <= 42.0 && lane < 8)
+                {
+                    double px = (w / 2.0) + (diff / 42.0) * (w * 0.44) - 82;
+                    px = Math.Max(10, Math.Min(w - 174, px));
+                    double py = 110 + (lane % 4) * 74;
+                    lane++;
+
+                    Color accent = p.Category == "Transit" ? Color.FromArgb(255, 47, 165, 213) : Color.FromArgb(255, 242, 133, 0);
+                    var card = new Border
+                    {
+                        Width = 168,
+                        CornerRadius = new CornerRadius(12),
+                        Background = new SolidColorBrush(Color.FromArgb(224, 28, 30, 34)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(255, 73, 209, 197)),
+                        BorderThickness = new Thickness(1.5),
+                        Padding = new Thickness(9, 5, 9, 5)
+                    };
+                    var btn = new Button
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                        Background = new SolidColorBrush(Colors.Transparent),
+                        BorderThickness = new Thickness(0),
+                        Padding = new Thickness(0)
+                    };
+                    var sp = new StackPanel();
+                    sp.Children.Add(new TextBlock { Text = p.Title, FontSize = 13, FontWeight = Windows.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), TextTrimming = TextTrimming.CharacterEllipsis });
+                    sp.Children.Add(new TextBlock { Text = HereApiService.FormatDistBadge(distKm) + " • " + (p.Category ?? "Place"), FontSize = 11, Foreground = new SolidColorBrush(accent) });
+                    btn.Content = sp;
+                    var captured = p;
+                    btn.Click += async (s2, e2) =>
+                    {
+                        await StopLiveSightCameraAsync();
+                        LiveSightOverlay.Visibility = Visibility.Collapsed;
+                        SwitchActiveView("map");
+                        _mapLat = captured.Lat;
+                        _mapLon = captured.Lon;
+                        if (_mapZoom < 16) _mapZoom = 16;
+                        ShowToastAsync("LiveSight selected: " + captured.Title);
+                        await RenderMapAsync();
+                    };
+                    card.Child = btn;
+                    Canvas.SetLeft(card, px);
+                    Canvas.SetTop(card, py);
+                    LiveSightArCanvas.Children.Add(card);
+                }
+            }
+        }
+
+
+        private void DriveBarEndNav_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        private async void DriveBarEndNav_Click(object sender, RoutedEventArgs e)
+        {
+            ClearActiveRouteAndPlace();
+            if (DriveBarEndNavBtn != null) DriveBarEndNavBtn.Visibility = Visibility.Collapsed;
+            if (DriveLandEndNavBtn != null) DriveLandEndNavBtn.Visibility = Visibility.Collapsed;
+            UpdateDriveHud();
+            ShowToastAsync("Navigation ended");
+            await RenderDriveAsync();
+        }
+
+        private CancellationTokenSource _offlineRegionCts;
+
+        private void OfflineUseToggle_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.UseAppOffline = !AppSettings.UseAppOffline;
+            if (OfflineUseToggleText != null)
+                OfflineUseToggleText.Text = "Use downloaded maps offline: " + (AppSettings.UseAppOffline ? "On" : "Off");
+            if (LsOfflinePill != null) LsOfflinePill.Background = new SolidColorBrush(AppSettings.UseAppOffline ? Color.FromArgb(255, 73, 209, 197) : Color.FromArgb(255, 70, 74, 80));
+            if (LsOfflineThumb != null) LsOfflineThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            SyncUiFromSettings();
+            ShowToastAsync(AppSettings.UseAppOffline ? "Offline maps mode ON" : "Online maps mode ON");
+        }
+
+        private void CancelOfflineDownload_Click(object sender, RoutedEventArgs e)
+        {
+            if (_offlineRegionCts != null)
+            {
+                _offlineRegionCts.Cancel();
+                if (OfflineStatusText != null) OfflineStatusText.Text = "Download cancelled.";
+                if (OfflineDownloadProgress != null) OfflineDownloadProgress.Visibility = Visibility.Collapsed;
+                DiagLog.Info("OFFLINE", "Region download cancelled by user");
+            }
+        }
+
+        private async void DownloadRegionPack_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string tag = btn != null && btn.Tag != null ? btn.Tag.ToString() : "current";
+            if (_offlineRegionCts != null) _offlineRegionCts.Cancel();
+            _offlineRegionCts = new CancellationTokenSource();
+            var ct = _offlineRegionCts.Token;
+
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            string label = "Current Area (20 km)";
+            var centers = new List<double[]>();
+            int[] zooms = new int[] { 10, 11, 12, 13, 14, 15 };
+            int radTiles = 2;
+
+            if (tag == "maharashtra")
+            {
+                label = "Maharashtra Pack";
+                centers.Add(new double[] { 21.1700, 75.6900 }); // Sakli / Yawal / Jalgaon
+                centers.Add(new double[] { 21.0077, 75.5626 }); // Jalgaon
+                centers.Add(new double[] { 19.0760, 72.8777 }); // Mumbai
+                centers.Add(new double[] { 18.5204, 73.8567 }); // Pune
+                zooms = new int[] { 9, 10, 11, 12, 13, 14 };
+                radTiles = 2;
+            }
+            else if (tag == "gujarat")
+            {
+                label = "Gujarat Pack";
+                centers.Add(new double[] { 21.1702, 72.8311 }); // Surat
+                centers.Add(new double[] { 23.0225, 72.5714 }); // Ahmedabad
+                centers.Add(new double[] { 22.3072, 73.1812 }); // Vadodara
+                zooms = new int[] { 9, 10, 11, 12, 13 };
+                radTiles = 2;
+            }
+            else if (tag == "mp")
+            {
+                label = "Madhya Pradesh Pack";
+                centers.Add(new double[] { 21.3099, 76.2292 }); // Burhanpur
+                centers.Add(new double[] { 22.7196, 75.8577 }); // Indore
+                centers.Add(new double[] { 23.2599, 77.4126 }); // Bhopal
+                zooms = new int[] { 9, 10, 11, 12, 13 };
+                radTiles = 2;
+            }
+            else if (tag == "india_metro")
+            {
+                label = "India Metro Core";
+                centers.Add(new double[] { 12.9716, 77.5946 }); // Bengaluru
+                centers.Add(new double[] { 28.6139, 77.2090 }); // Delhi
+                centers.Add(new double[] { 15.2993, 74.1240 }); // Goa
+                zooms = new int[] { 9, 10, 11, 12, 13 };
+                radTiles = 2;
+            }
+            else
+            {
+                centers.Add(new double[] { lat, lon });
+            }
+
+            var jobs = new List<int[]>();
+            var seen = new HashSet<string>();
+            foreach (var c in centers)
+            {
+                foreach (int z in zooms)
+                {
+                    int cx = (int)Math.Floor(TransitLonToTileX(c[1], z));
+                    int cy = (int)Math.Floor(TransitLatToTileY(c[0], z));
+                    int r = (z >= 14) ? 2 : radTiles;
+                    for (int dx = -r; dx <= r; dx++)
+                    {
+                        for (int dy = -r; dy <= r; dy++)
+                        {
+                            string k = z + "_" + (cx + dx) + "_" + (cy + dy);
+                            if (seen.Add(k)) jobs.Add(new int[] { z, cx + dx, cy + dy });
+                        }
+                    }
+                }
+            }
+
+            if (OfflineDownloadProgress != null)
+            {
+                OfflineDownloadProgress.Visibility = Visibility.Visible;
+                OfflineDownloadProgress.Value = 0;
+            }
+            DiagLog.Info("OFFLINE", "Starting region download: " + label + " (" + jobs.Count + " tiles)");
+
+            int done = 0;
+            int ok = 0;
+            foreach (var j in jobs)
+            {
+                if (ct.IsCancellationRequested) break;
+                try
+                {
+                    var img = await TileCacheService.GetTileImageAsync(j[0], j[1], j[2], "day");
+                    if (img != null) ok++;
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("OFFLINE", "Tile error z=" + j[0] + ": " + ex.Message);
+                }
+                done++;
+                if (done % 5 == 0 || done == jobs.Count)
+                {
+                    double pct = (done * 100.0) / Math.Max(1, jobs.Count);
+                    if (OfflineDownloadProgress != null) OfflineDownloadProgress.Value = pct;
+                    if (OfflineStatusText != null) OfflineStatusText.Text = string.Format("Downloading {0}: {1}/{2} tiles ({3:F0}%)", label, done, jobs.Count, pct);
+                }
+            }
+
+            if (OfflineDownloadProgress != null) OfflineDownloadProgress.Visibility = Visibility.Collapsed;
+            if (!ct.IsCancellationRequested && OfflineStatusText != null)
+                OfflineStatusText.Text = string.Format("{0} ready offline ({1}/{2} tiles saved).", label, ok, jobs.Count);
+            await RefreshOfflineStatsAsync();
+        }
+
+
+        private void TransitOpenCollections_Click(object sender, RoutedEventArgs e)
+        {
+            SwitchActiveView("map");
+            if (CollectionsOverlay != null) CollectionsOverlay.Visibility = Visibility.Visible;
+        }
+
+        private async void LiveSightOpenOfflineMgr_Click(object sender, RoutedEventArgs e)
+        {
+            await StopLiveSightCameraAsync();
+            if (LiveSightOverlay != null) LiveSightOverlay.Visibility = Visibility.Collapsed;
+            SwitchActiveView("offline");
         }
 
     }
