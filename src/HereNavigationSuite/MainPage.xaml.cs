@@ -759,11 +759,13 @@ namespace HereNavigationSuite
 
             var runs = new List<PointCollection>();
             PointCollection currentRun = null;
+            int stride = pts.Count > 900 ? Math.Max(1, pts.Count / 900) : 1;
             Point prevPt = LatLonToScreen(pts[0][0], pts[0][1], centerLat, centerLon, z, w, h, anchorYRatio);
 
-            for (int i = 1; i < pts.Count; i++)
+            for (int i = stride; i < pts.Count; i += stride)
             {
-                Point nextPt = LatLonToScreen(pts[i][0], pts[i][1], centerLat, centerLon, z, w, h, anchorYRatio);
+                int idx = (i + stride >= pts.Count) ? (pts.Count - 1) : i;
+                Point nextPt = LatLonToScreen(pts[idx][0], pts[idx][1], centerLat, centerLon, z, w, h, anchorYRatio);
                 double cx0, cy0, cx1, cy1;
                 if (ClipSegmentLiangBarsky(prevPt.X, prevPt.Y, nextPt.X, nextPt.Y, minX, minY, maxX, maxY, out cx0, out cy0, out cx1, out cy1))
                 {
@@ -867,9 +869,9 @@ namespace HereNavigationSuite
             double originX = cwx - w * 0.5;
             double originY = cwy - h * anchorYRatio;
 
-            int padX = 1;
-            int padTop = (isDrive && AppSettings.Drive3DMode) ? 2 : 1;
-            int padBot = 1;
+            int padX = isDrive ? 1 : 0;
+            int padTop = (isDrive && AppSettings.Drive3DMode) ? 1 : 0;
+            int padBot = 0;
             int minTx = (int)Math.Floor(originX / 256.0) - padX;
             int maxTx = (int)Math.Floor((originX + w) / 256.0) + padX;
             int minTy = (int)Math.Floor(originY / 256.0) - padTop;
@@ -1298,9 +1300,12 @@ namespace HereNavigationSuite
             return new Point(camX + (x2d - camX) * persp, camY + (yRot - camY) * persp);
         }
 
-        private void RenderDriveRouteOverlay()
+        private void RenderDriveRouteOverlay(bool isInteracting = false)
         {
             if (DriveRouteOverlay3D == null || DriveMapViewport == null) return;
+            if (isInteracting && (DateTime.UtcNow - _lastDriveRouteOverlayUtc).TotalMilliseconds < 75) return;
+            _lastDriveRouteOverlayUtc = DateTime.UtcNow;
+
             double w = DriveMapViewport.ActualWidth;
             double h = DriveMapViewport.ActualHeight;
             if (w < 10 || h < 10) return;
@@ -1365,11 +1370,15 @@ namespace HereNavigationSuite
 
             var runs = new List<PointCollection>();
             PointCollection currentRun = null;
+            int totalPts = _activeRoute.PolylinePoints.Count;
+            int maxVerts = isInteracting ? 180 : 900;
+            int stride = totalPts > maxVerts ? Math.Max(1, totalPts / maxVerts) : 1;
             Point prevMapPt = LatLonToScreen(_activeRoute.PolylinePoints[0][0], _activeRoute.PolylinePoints[0][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
 
-            for (int i = 1; i < _activeRoute.PolylinePoints.Count; i++)
+            for (int i = stride; i < totalPts; i += stride)
             {
-                Point nextMapPt = LatLonToScreen(_activeRoute.PolylinePoints[i][0], _activeRoute.PolylinePoints[i][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
+                int ptIdx = (i + stride >= totalPts) ? (totalPts - 1) : i;
+                Point nextMapPt = LatLonToScreen(_activeRoute.PolylinePoints[ptIdx][0], _activeRoute.PolylinePoints[ptIdx][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
                 double mx0, my0, mx1, my1;
                 if (ClipSegmentLiangBarsky(prevMapPt.X, prevMapPt.Y, nextMapPt.X, nextMapPt.Y, mapMinX, mapMinY, mapMaxX, mapMaxY, out mx0, out my0, out mx1, out my1))
                 {
@@ -1987,7 +1996,7 @@ namespace HereNavigationSuite
                     {
                         DriveLiveTransform.ScaleX = _driveOneFingerAccum;
                         DriveLiveTransform.ScaleY = _driveOneFingerAccum;
-                        if (_activeRoute != null && _activeRoute.Success) RenderDriveRouteOverlay();
+                        if (_activeRoute != null && _activeRoute.Success) RenderDriveRouteOverlay(true);
                     }
                 }
                 return;
@@ -2014,7 +2023,7 @@ namespace HereNavigationSuite
                 DriveLiveTransform.TranslateX += dx;
                 DriveLiveTransform.TranslateY += dy;
             }
-            if (_activeRoute != null && _activeRoute.Success) RenderDriveRouteOverlay();
+            if (_activeRoute != null && _activeRoute.Success) RenderDriveRouteOverlay(true);
         }
 
         private async void DriveViewport_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
@@ -7308,6 +7317,7 @@ namespace HereNavigationSuite
         private bool _addingWaypointMode = false;
         private List<RouteHazard> _routeHazards = new List<RouteHazard>();
         private DateTime _lastPrefetchUtc = DateTime.MinValue;
+        private DateTime _lastDriveRouteOverlayUtc = DateTime.MinValue;
 
         private void UpdateWaypointButtonsUi()
         {
@@ -7447,7 +7457,7 @@ namespace HereNavigationSuite
         private void PrefetchAdjacentTileRingAsync(int minTx, int maxTx, int minTy, int maxTy, int z, int maxTile, string style, bool isDrive, int renderSeq)
         {
             if (AppSettings.UseAppOffline || MemoryAndBatteryGuard.IsLowMemoryPressure) return;
-            if ((DateTime.UtcNow - _lastPrefetchUtc).TotalMilliseconds < 1400) return;
+            if ((DateTime.UtcNow - _lastPrefetchUtc).TotalMilliseconds < 3500) return;
             _lastPrefetchUtc = DateTime.UtcNow;
 
             var ring = new List<int[]>();
@@ -7465,8 +7475,9 @@ namespace HereNavigationSuite
 
             var _ = Task.Run(async () =>
             {
+                await Task.Delay(600);
                 int done = 0;
-                for (int i = 0; i < ring.Count && done < 10; i++)
+                for (int i = 0; i < ring.Count && done < 4; i++)
                 {
                     if ((isDrive && _driveRenderSeq != renderSeq) || (!isDrive && _mapRenderSeq != renderSeq)) break;
                     try
