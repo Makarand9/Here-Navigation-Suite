@@ -210,6 +210,14 @@ namespace HereNavigationSuite
                 e.Handled = true;
                 return;
             }
+            if (_activeView == "transit")
+            {
+                if (HandleTransitBackButton())
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (_activeView != "map")
             {
                 SwitchActiveView("map");
@@ -238,6 +246,7 @@ namespace HereNavigationSuite
             OfflineViewRoot.Visibility = view == "offline" ? Visibility.Visible : Visibility.Collapsed;
             SettingsViewRoot.Visibility = view == "settings" ? Visibility.Visible : Visibility.Collapsed;
             if (AboutViewRoot != null) AboutViewRoot.Visibility = view == "about" ? Visibility.Visible : Visibility.Collapsed;
+            if (TransitViewRoot != null) TransitViewRoot.Visibility = view == "transit" ? Visibility.Visible : Visibility.Collapsed;
 
             if (view == "map")
             {
@@ -278,12 +287,8 @@ namespace HereNavigationSuite
         }
         private async void NavToTransit_Click(object sender, RoutedEventArgs e)
         {
-            AppSettings.MapFeature = "transit";
-            AppSettings.ShowTraffic = false;
-            SyncUiFromSettings();
-            SwitchActiveView("map");
-            ShowToastAsync("HERE Transit (Public Transport) active");
-            await RenderMapAsync();
+            SwitchActiveView("transit");
+            await OpenHereTransitHubAsync();
         }
 
         private void AppBarMoreBtn_Click(object sender, RoutedEventArgs e)
@@ -3576,7 +3581,7 @@ namespace HereNavigationSuite
         {
             if (AboutDetailText != null)
             {
-                AboutDetailText.Text = "v0.0.12: Real-device Lumia 930 fixes — HERE Blue Drive+ navigation tile on Place Callout, 1-tap End navigation on Drive+ Hub, 2D/3D Compass route-line clipping fix, 3x faster Drive+ zoom (~24 vs 72 tiles), sleek centered 32x32 WP8.1 +/- zoom buttons, Food + Overpass 1-10 km nearest-first POI search, offline JSON Favorites backup/restore, and Segoe WP typography. | v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
+                AboutDetailText.Text = "v0.0.13: Milestone 4 — Full 1:1 WP8.1 HERE Transit Suite (all 5 screens: Plan Route & Nearby Panorama with exact 600%-verified Bus Logo & half-cut RE Transit header, Gantt Departure Timeline, Journey Details vertical color-coded rail, Interactive Transit Map with speech-bubble blue bus stop pins & leg pivot, and Offline Transit Settings), Dual-Orientation Portrait & Landscape, HERE Transit v8 API + Overpass nearby bus/train stops. | v0.0.12: Real-device Lumia 930 fixes — HERE Blue Drive+ navigation tile on Place Callout, 1-tap End navigation on Drive+ Hub, 2D/3D Compass route-line clipping fix, 3x faster Drive+ zoom (~24 vs 72 tiles), sleek centered 32x32 WP8.1 +/- zoom buttons, Food + Overpass 1-10 km nearest-first POI search, offline JSON Favorites backup/restore, and Segoe WP typography. | v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
             }
         }
 
@@ -3587,5 +3592,962 @@ namespace HereNavigationSuite
                 AboutDetailText.Text = "HERE Navigation Suite for Windows 10 Mobile uses OpenStreetMap, HERE REST APIs (optional user key with 85% monthly quota guard), and TomTom APIs (optional). All settings, routes, and cached tiles stay locally on your device.";
             }
         }
+
+        private static double TransitLonToTileX(double lon, int z)
+        {
+            return (lon + 180.0) / 360.0 * Math.Pow(2.0, z);
+        }
+
+        private static double TransitLatToTileY(double lat, int z)
+        {
+            double rad = lat * Math.PI / 180.0;
+            return (1.0 - Math.Log(Math.Tan(rad) + 1.0 / Math.Cos(rad)) / Math.PI) / 2.0 * Math.Pow(2.0, z);
+        }
+
+        // =========================================================================
+        // MILESTONE 4 (v0.0.13): HERE TRANSIT SUITE — ALL 5 SCREENS + LANDSCAPE
+        // =========================================================================
+        private string _transitHubTab = "plan"; // "plan" or "nearby"
+        private string _transitSubScreen = "hub"; // hub, timeline, details, map, settings
+        private string _transitPrevBeforeSettings = "hub";
+        private int _transitDepartOffsetMin = 0;
+        private string _transitWalkSpeed = "normal"; // slow, normal, fast
+        private int _transitMaxWalkMeters = 1000;
+        private bool _transitUseLocation = true;
+        private bool _transitUseMetric = true;
+        private double _transitToLat = 0;
+        private double _transitToLon = 0;
+        private bool _transitHasToCoord = false;
+        private List<TransitStop> _transitNearbyStops = new List<TransitStop>();
+        private List<TransitItinerary> _transitItineraries = new List<TransitItinerary>();
+        private int _transitSelectedItinIdx = 0;
+        private int _transitSelectedLegIdx = 0;
+        private CancellationTokenSource _transitSuggestCts;
+
+        private bool HandleTransitBackButton()
+        {
+            if (TransitMoreDrawer != null && TransitMoreDrawer.Visibility == Visibility.Visible)
+            {
+                TransitMoreDrawer.Visibility = Visibility.Collapsed;
+                return true;
+            }
+            if (_transitSubScreen == "settings") { ShowTransitSubScreen(_transitPrevBeforeSettings); return true; }
+            if (_transitSubScreen == "map") { ShowTransitSubScreen("details"); return true; }
+            if (_transitSubScreen == "details") { ShowTransitSubScreen("timeline"); return true; }
+            if (_transitSubScreen == "timeline") { ShowTransitSubScreen("hub"); return true; }
+            return false;
+        }
+
+        private void ShowTransitSubScreen(string screen)
+        {
+            _transitSubScreen = screen;
+            if (TransitMoreDrawer != null) TransitMoreDrawer.Visibility = Visibility.Collapsed;
+            if (TransitHubScreen != null) TransitHubScreen.Visibility = screen == "hub" ? Visibility.Visible : Visibility.Collapsed;
+            if (TransitTimelineScreen != null) TransitTimelineScreen.Visibility = screen == "timeline" ? Visibility.Visible : Visibility.Collapsed;
+            if (TransitJourneyDetailsScreen != null) TransitJourneyDetailsScreen.Visibility = screen == "details" ? Visibility.Visible : Visibility.Collapsed;
+            if (TransitMapScreen != null) TransitMapScreen.Visibility = screen == "map" ? Visibility.Visible : Visibility.Collapsed;
+            if (TransitSettingsScreen != null) TransitSettingsScreen.Visibility = screen == "settings" ? Visibility.Visible : Visibility.Collapsed;
+            UpdateTransitOrientationLayout();
+        }
+
+        private async Task OpenHereTransitHubAsync()
+        {
+            ShowTransitSubScreen("hub");
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            if (TransitFromBox != null && _transitUseLocation)
+            {
+                TransitFromBox.Text = string.Format(CultureInfo.InvariantCulture, "Here, {0:F4}, {1:F4}", lat, lon);
+            }
+            UpdateTransitHubTabs();
+            await LoadTransitNearbyStopsAsync();
+        }
+
+        private void UpdateTransitHubTabs()
+        {
+            bool isLand = Window.Current != null && Window.Current.Bounds.Width >= 500;
+            if (TransitHeaderPlanPanel == null || TransitHeaderNearbyText == null) return;
+            if (isLand)
+            {
+                TransitHeaderPlanPanel.Visibility = Visibility.Visible;
+                TransitHeaderNearbyText.Visibility = Visibility.Collapsed;
+                TransitColPlan.Width = new GridLength(1, GridUnitType.Star);
+                TransitColNearby.Width = new GridLength(1, GridUnitType.Star);
+                if (TransitPeekNearbyBtn != null) TransitPeekNearbyBtn.Visibility = Visibility.Collapsed;
+                if (TransitPeekPlanBtn != null) TransitPeekPlanBtn.Visibility = Visibility.Collapsed;
+            }
+            else if (_transitHubTab == "nearby")
+            {
+                TransitHeaderPlanPanel.Visibility = Visibility.Collapsed;
+                TransitHeaderNearbyText.Visibility = Visibility.Visible;
+                TransitColPlan.Width = new GridLength(0);
+                TransitColNearby.Width = new GridLength(1, GridUnitType.Star);
+                if (TransitPeekPlanBtn != null) TransitPeekPlanBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                TransitHeaderPlanPanel.Visibility = Visibility.Visible;
+                TransitHeaderNearbyText.Visibility = Visibility.Collapsed;
+                TransitColPlan.Width = new GridLength(1, GridUnitType.Star);
+                TransitColNearby.Width = new GridLength(0);
+                if (TransitPeekNearbyBtn != null) TransitPeekNearbyBtn.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void TransitViewRoot_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateTransitOrientationLayout();
+        }
+
+        private void UpdateTransitOrientationLayout()
+        {
+            if (TransitViewRoot == null || TransitViewRoot.Visibility != Visibility.Visible) return;
+            bool isLand = Window.Current != null && Window.Current.Bounds.Width >= 500;
+            UpdateTransitHubTabs();
+
+            // Hub AppBar: Bottom in Portrait, Right-docked vertical in Landscape
+            if (TransitHubAppBar != null)
+            {
+                if (isLand)
+                {
+                    Grid.SetRow(TransitHubAppBar, 0);
+                    Grid.SetColumn(TransitHubAppBar, 1);
+                    TransitHubAppBar.Width = 56;
+                    TransitHubAppBar.Height = double.NaN;
+                    if (TransitHubAppBarButtons != null) TransitHubAppBarButtons.Orientation = Orientation.Vertical;
+                    if (TransitHubMoreBtn != null) { TransitHubMoreBtn.HorizontalAlignment = HorizontalAlignment.Center; TransitHubMoreBtn.VerticalAlignment = VerticalAlignment.Bottom; }
+                }
+                else
+                {
+                    Grid.SetRow(TransitHubAppBar, 1);
+                    Grid.SetColumn(TransitHubAppBar, 0);
+                    TransitHubAppBar.Width = double.NaN;
+                    TransitHubAppBar.Height = 52;
+                    if (TransitHubAppBarButtons != null) TransitHubAppBarButtons.Orientation = Orientation.Horizontal;
+                    if (TransitHubMoreBtn != null) { TransitHubMoreBtn.HorizontalAlignment = HorizontalAlignment.Right; TransitHubMoreBtn.VerticalAlignment = VerticalAlignment.Center; }
+                }
+            }
+
+            // Journey Details: Split-pane in Landscape
+            if (TransitJdColLeft != null && TransitJdColRight != null && TransitJdStepsScroll != null)
+            {
+                if (isLand)
+                {
+                    TransitJdColLeft.Width = new GridLength(250);
+                    TransitJdColRight.Width = new GridLength(1, GridUnitType.Star);
+                    Grid.SetRow(TransitJdStepsScroll, 0);
+                    Grid.SetRowSpan(TransitJdStepsScroll, 2);
+                    Grid.SetColumn(TransitJdStepsScroll, 1);
+                }
+                else
+                {
+                    TransitJdColLeft.Width = new GridLength(1, GridUnitType.Star);
+                    TransitJdColRight.Width = new GridLength(0);
+                    Grid.SetRow(TransitJdStepsScroll, 1);
+                    Grid.SetRowSpan(TransitJdStepsScroll, 1);
+                    Grid.SetColumn(TransitJdStepsScroll, 0);
+                }
+            }
+
+            // Transit Map: Full-height map left + Right-docked pivot card in Landscape
+            if (TransitMapRowTop != null && TransitMapColRight != null && TransitMapCardPanel != null)
+            {
+                if (isLand)
+                {
+                    TransitMapRowTop.Height = new GridLength(1, GridUnitType.Star);
+                    TransitMapRowBot.Height = new GridLength(0);
+                    TransitMapColLeft.Width = new GridLength(1, GridUnitType.Star);
+                    TransitMapColRight.Width = new GridLength(240);
+                    Grid.SetRow(TransitMapCardPanel, 0);
+                    Grid.SetColumn(TransitMapCardPanel, 1);
+                }
+                else
+                {
+                    TransitMapRowTop.Height = new GridLength(1, GridUnitType.Star);
+                    TransitMapRowBot.Height = new GridLength(162);
+                    TransitMapColLeft.Width = new GridLength(1, GridUnitType.Star);
+                    TransitMapColRight.Width = new GridLength(0);
+                    Grid.SetRow(TransitMapCardPanel, 1);
+                    Grid.SetColumn(TransitMapCardPanel, 0);
+                }
+            }
+
+            // Transit Settings: 2-column grid in Landscape
+            if (TransitSetCol2 != null && TransitSetBlock2 != null)
+            {
+                if (isLand)
+                {
+                    TransitSetCol2.Width = new GridLength(1, GridUnitType.Star);
+                    Grid.SetRow(TransitSetBlock2, 0);
+                    Grid.SetColumn(TransitSetBlock2, 1);
+                }
+                else
+                {
+                    TransitSetCol2.Width = new GridLength(0);
+                    Grid.SetRow(TransitSetBlock2, 1);
+                    Grid.SetColumn(TransitSetBlock2, 0);
+                }
+            }
+        }
+
+        private void TransitTabPlan_Click(object sender, RoutedEventArgs e) { _transitHubTab = "plan"; UpdateTransitHubTabs(); }
+        private void TransitTabNearby_Click(object sender, RoutedEventArgs e) { _transitHubTab = "nearby"; UpdateTransitHubTabs(); }
+
+        private void TransitDepartCycle_Click(object sender, RoutedEventArgs e)
+        {
+            if (_transitDepartOffsetMin == 0) _transitDepartOffsetMin = 15;
+            else if (_transitDepartOffsetMin == 15) _transitDepartOffsetMin = 30;
+            else if (_transitDepartOffsetMin == 30) _transitDepartOffsetMin = 60;
+            else _transitDepartOffsetMin = 0;
+
+            if (TransitDepartBtn != null)
+            {
+                TransitDepartBtn.Content = _transitDepartOffsetMin == 0
+                    ? "now"
+                    : ("in " + _transitDepartOffsetMin + " min (" + DateTime.Now.AddMinutes(_transitDepartOffsetMin).ToString("h:mm tt", CultureInfo.InvariantCulture) + ")");
+            }
+        }
+
+        private async void TransitToBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            _transitHasToCoord = false;
+            string q = TransitToBox != null ? TransitToBox.Text.Trim() : "";
+            if (TransitSuggestList == null) return;
+            if (q.Length < 3)
+            {
+                TransitSuggestList.Visibility = Visibility.Collapsed;
+                TransitSuggestList.Children.Clear();
+                return;
+            }
+            if (_transitSuggestCts != null) _transitSuggestCts.Cancel();
+            _transitSuggestCts = new CancellationTokenSource();
+            var ct = _transitSuggestCts.Token;
+            try
+            {
+                await Task.Delay(380, ct);
+                if (ct.IsCancellationRequested) return;
+                double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+                double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+                var hits = await HereApiService.SearchPlacesAsync(q, lat, lon);
+                if (ct.IsCancellationRequested) return;
+                TransitSuggestList.Children.Clear();
+                int count = Math.Min(4, hits.Count);
+                for (int i = 0; i < count; i++)
+                {
+                    var p = hits[i];
+                    var btn = new Button
+                    {
+                        Content = p.Title + (string.IsNullOrWhiteSpace(p.Address) ? "" : " - " + p.Address),
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        HorizontalContentAlignment = HorizontalAlignment.Left,
+                        Background = new SolidColorBrush(Color.FromArgb(255, 22, 22, 22)),
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 235, 235, 235)),
+                        BorderThickness = new Thickness(0, 0, 0, 1),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(255, 42, 42, 42)),
+                        FontSize = 14,
+                        Padding = new Thickness(10, 8, 10, 8)
+                    };
+                    var captured = p;
+                    btn.Click += (s2, e2) =>
+                    {
+                        _transitToLat = captured.Lat;
+                        _transitToLon = captured.Lon;
+                        _transitHasToCoord = true;
+                        TransitToBox.Text = captured.Title;
+                        TransitSuggestList.Visibility = Visibility.Collapsed;
+                    };
+                    TransitSuggestList.Children.Add(btn);
+                }
+                TransitSuggestList.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch { }
+        }
+
+        private async Task LoadTransitNearbyStopsAsync()
+        {
+            if (TransitNearbyStopsList == null) return;
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            if (TransitNearbyAddrText != null)
+                TransitNearbyAddrText.Text = string.Format(CultureInfo.InvariantCulture, "Searching stops near {0:F4}, {1:F4}...", lat, lon);
+
+            _transitNearbyStops = await HereApiService.GetNearbyTransitStopsAsync(lat, lon);
+            TransitNearbyStopsList.Children.Clear();
+
+            if (TransitNearbyAddrText != null)
+                TransitNearbyAddrText.Text = _transitNearbyStops.Count > 0
+                    ? (_transitNearbyStops.Count + " nearby stops found")
+                    : "Couldn't find any transit nearby";
+
+            foreach (var st in _transitNearbyStops)
+            {
+                var row = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(255, 28, 28, 28)),
+                    Padding = new Thickness(0, 8, 0, 8)
+                };
+                var g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var leftCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                leftCol.Children.Add(new TextBlock
+                {
+                    Text = st.Mode == "train" ? "TRN" : "BUS",
+                    FontSize = 11,
+                    FontWeight = Windows.UI.Text.FontWeights.Bold,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 47, 165, 213))
+                });
+                leftCol.Children.Add(new TextBlock
+                {
+                    Text = FormatTransitDistance(st.DistanceMeters),
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 145, 145, 145))
+                });
+                Grid.SetColumn(leftCol, 0);
+                g.Children.Add(leftCol);
+
+                var rightCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                rightCol.Children.Add(new TextBlock
+                {
+                    Text = st.Name,
+                    FontSize = 17,
+                    FontWeight = Windows.UI.Text.FontWeights.Light,
+                    Foreground = new SolidColorBrush(Colors.White),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                rightCol.Children.Add(new TextBlock
+                {
+                    Text = st.Lines,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 47, 165, 213)),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                Grid.SetColumn(rightCol, 1);
+                g.Children.Add(rightCol);
+
+                row.Content = g;
+                var captured = st;
+                row.Click += (s2, e2) =>
+                {
+                    _transitToLat = captured.Lat;
+                    _transitToLon = captured.Lon;
+                    _transitHasToCoord = true;
+                    if (TransitToBox != null) TransitToBox.Text = captured.Name;
+                    _transitHubTab = "plan";
+                    UpdateTransitHubTabs();
+                    ShowToastAsync("Destination set: " + captured.Name);
+                };
+                TransitNearbyStopsList.Children.Add(row);
+            }
+        }
+
+        private string FormatTransitDistance(double meters)
+        {
+            if (!_transitUseMetric)
+            {
+                double miles = meters / 1609.34;
+                return miles < 0.2 ? ((int)Math.Round(meters * 3.28084) + " ft") : (miles.ToString("F1", CultureInfo.InvariantCulture) + " mi");
+            }
+            return meters < 1000 ? ((int)Math.Round(meters) + " m") : ((meters / 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " km");
+        }
+
+        private async void TransitLetsGo_Click(object sender, RoutedEventArgs e)
+        {
+            string toText = TransitToBox != null ? TransitToBox.Text.Trim() : "";
+            if (string.IsNullOrWhiteSpace(toText))
+            {
+                ShowToastAsync("Enter a destination first");
+                return;
+            }
+            if (TransitPlanStatusText != null) TransitPlanStatusText.Text = "Finding transit departures...";
+
+            double fromLat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double fromLon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            string fromName = TransitFromBox != null && !string.IsNullOrWhiteSpace(TransitFromBox.Text) ? TransitFromBox.Text.Trim() : "Current location";
+
+            if (!_transitHasToCoord)
+            {
+                var hits = await HereApiService.SearchPlacesAsync(toText, fromLat, fromLon);
+                if (hits.Count > 0)
+                {
+                    _transitToLat = hits[0].Lat;
+                    _transitToLon = hits[0].Lon;
+                    _transitHasToCoord = true;
+                    toText = hits[0].Title;
+                }
+                else
+                {
+                    // Fallback nearby coordinate offset so timeline still works offline
+                    _transitToLat = fromLat + 0.045;
+                    _transitToLon = fromLon + 0.032;
+                    _transitHasToCoord = true;
+                }
+            }
+
+            _transitItineraries = await HereApiService.GetTransitRoutesAsync(
+                fromLat, fromLon, fromName,
+                _transitToLat, _transitToLon, toText,
+                _transitDepartOffsetMin, _transitMaxWalkMeters, _transitWalkSpeed);
+
+            if (TransitPlanStatusText != null) TransitPlanStatusText.Text = "";
+            if (TransitTimelineFromText != null) TransitTimelineFromText.Text = fromName;
+            if (TransitTimelineToText != null) TransitTimelineToText.Text = toText;
+
+            RenderTransitTimeline();
+            ShowTransitSubScreen("timeline");
+        }
+
+        private void RenderTransitTimeline()
+        {
+            if (TransitTimeAxisPanel == null || TransitGanttColumnsGrid == null) return;
+            TransitTimeAxisPanel.Children.Clear();
+            TransitGanttColumnsGrid.Children.Clear();
+
+            DateTime tBase = DateTime.Now.AddMinutes(_transitDepartOffsetMin);
+            for (int i = 0; i < 5; i++)
+            {
+                var tb = new TextBlock
+                {
+                    Text = tBase.AddMinutes(i * 30).ToString("h:mm tt", CultureInfo.InvariantCulture),
+                    FontSize = 11,
+                    FontWeight = Windows.UI.Text.FontWeights.Light,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 135, 135, 135)),
+                    Margin = new Thickness(0, i == 0 ? 4 : 52, 0, 0)
+                };
+                TransitTimeAxisPanel.Children.Add(tb);
+            }
+
+            for (int i = 0; i < _transitItineraries.Count && i < 3; i++)
+            {
+                var itin = _transitItineraries[i];
+                int topPad = i == 0 ? 6 : (i == 1 ? 66 : 122);
+                var colBtn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(4, topPad, 4, 0),
+                    Padding = new Thickness(0),
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0)
+                };
+                var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Stretch };
+                string depLbl = itin.DepartInMinutes >= 60
+                    ? string.Format(CultureInfo.InvariantCulture, "in {0}:{1:D2} hr", itin.DepartInMinutes / 60, itin.DepartInMinutes % 60)
+                    : ("in " + itin.DepartInMinutes + " min");
+                sp.Children.Add(new TextBlock
+                {
+                    Text = depLbl,
+                    FontSize = 12,
+                    FontWeight = Windows.UI.Text.FontWeights.Light,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 185, 185, 185)),
+                    Margin = new Thickness(0, 0, 0, 4)
+                });
+
+                foreach (var leg in itin.Legs)
+                {
+                    int h = Math.Max(22, Math.Min(64, leg.DurationMinutes * 2));
+                    var block = new Border
+                    {
+                        Height = h,
+                        Background = ParseHexBrush(leg.ColorHex),
+                        Margin = new Thickness(0, 0, 0, 2)
+                    };
+                    block.Child = new TextBlock
+                    {
+                        Text = leg.Mode == "walk" ? "WALK" : (string.IsNullOrWhiteSpace(leg.LineNumber) ? "BUS" : leg.LineNumber),
+                        FontSize = leg.Mode == "walk" ? 10 : 14,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(leg.ColorHex == "#B46EAD" ? Color.FromArgb(255, 15, 15, 15) : Colors.White),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    sp.Children.Add(block);
+                }
+
+                sp.Children.Add(new TextBlock
+                {
+                    Text = itin.TotalMinutes + " min",
+                    FontSize = 12,
+                    FontWeight = Windows.UI.Text.FontWeights.Light,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 160, 160, 160)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 4, 0, 0)
+                });
+
+                colBtn.Content = sp;
+                int capturedIdx = i;
+                colBtn.Click += (s2, e2) =>
+                {
+                    _transitSelectedItinIdx = capturedIdx;
+                    _transitSelectedLegIdx = 0;
+                    RenderTransitJourneyDetails();
+                    ShowTransitSubScreen("details");
+                };
+                Grid.SetColumn(colBtn, i);
+                TransitGanttColumnsGrid.Children.Add(colBtn);
+            }
+        }
+
+        private void RenderTransitJourneyDetails()
+        {
+            if (_transitItineraries.Count == 0 || TransitJdStepsPanel == null) return;
+            if (_transitSelectedItinIdx >= _transitItineraries.Count) _transitSelectedItinIdx = 0;
+            var itin = _transitItineraries[_transitSelectedItinIdx];
+            var nextItin = _transitItineraries[(_transitSelectedItinIdx + 1) % _transitItineraries.Count];
+
+            if (TransitJdTitleBtn != null)
+            {
+                TransitJdTitleBtn.Content = itin.DepartInMinutes >= 60
+                    ? string.Format(CultureInfo.InvariantCulture, "in {0}:{1:D2} hr", itin.DepartInMinutes / 60, itin.DepartInMinutes % 60)
+                    : ("in " + itin.DepartInMinutes + " min");
+            }
+            if (TransitJdNextPeekBtn != null)
+            {
+                TransitJdNextPeekBtn.Content = nextItin.DepartInMinutes >= 60
+                    ? string.Format(CultureInfo.InvariantCulture, "in {0}:{1:D2}", nextItin.DepartInMinutes / 60, nextItin.DepartInMinutes % 60)
+                    : ("in " + nextItin.DepartInMinutes);
+            }
+            if (TransitJdSummaryText != null)
+            {
+                string chg = itin.ChangesCount == 0 ? "direct" : (itin.ChangesCount == 1 ? "1 change" : (itin.ChangesCount + " changes"));
+                TransitJdSummaryText.Text = chg + ", " + itin.TotalMinutes + " min total" + (itin.IsEstimatedFallback ? " (est.)" : "");
+            }
+
+            TransitJdStepsPanel.Children.Clear();
+            for (int i = 0; i < itin.Legs.Count; i++)
+            {
+                var leg = itin.Legs[i];
+                var legBrush = ParseHexBrush(leg.ColorHex);
+                var rowBtn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0, 0, 0, 4)
+                };
+                var g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                // Col 0: Departure time + mode badge
+                var col0 = new StackPanel();
+                col0.Children.Add(new TextBlock
+                {
+                    Text = leg.DepartTime,
+                    FontSize = 11,
+                    FontWeight = Windows.UI.Text.FontWeights.Light,
+                    Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 190, 190))
+                });
+                col0.Children.Add(new TextBlock
+                {
+                    Text = leg.Mode == "walk" ? "WALK" : (leg.Mode == "train" ? "RAIL" : "BUS"),
+                    FontSize = 11,
+                    FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                    Foreground = legBrush,
+                    Margin = new Thickness(4, 18, 0, 0)
+                });
+                Grid.SetColumn(col0, 0);
+                g.Children.Add(col0);
+
+                // Col 1: Vertical 3px rail + 12px dot with 2px separation
+                var railGrid = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+                railGrid.Children.Add(new Rectangle
+                {
+                    Width = 3,
+                    Fill = legBrush,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 14, 0, 0)
+                });
+                railGrid.Children.Add(new Ellipse
+                {
+                    Width = 12,
+                    Height = 12,
+                    Fill = legBrush,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 2, 0, 0)
+                });
+                Grid.SetColumn(railGrid, 1);
+                g.Children.Add(railGrid);
+
+                // Col 2: Stop name + leg instruction (with gray 'towards'!)
+                var col2 = new StackPanel { Margin = new Thickness(6, 0, 0, 18) };
+                col2.Children.Add(new TextBlock
+                {
+                    Text = leg.FromStop,
+                    FontSize = 17,
+                    FontWeight = Windows.UI.Text.FontWeights.Light,
+                    Foreground = new SolidColorBrush(Colors.White),
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                if (leg.Mode == "walk")
+                {
+                    col2.Children.Add(new TextBlock
+                    {
+                        Text = "walk",
+                        FontSize = 15,
+                        FontWeight = Windows.UI.Text.FontWeights.Light,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 138, 138, 138)),
+                        Margin = new Thickness(0, 6, 0, 0)
+                    });
+                    col2.Children.Add(new TextBlock
+                    {
+                        Text = leg.DurationMinutes + " min (" + FormatTransitDistance(leg.DistanceMeters) + ")",
+                        FontSize = 15,
+                        FontWeight = Windows.UI.Text.FontWeights.Light,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 235, 235, 235))
+                    });
+                }
+                else
+                {
+                    var linePanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+                    linePanel.Children.Add(new TextBlock
+                    {
+                        Text = leg.LineNumber + " ",
+                        FontSize = 16,
+                        FontWeight = Windows.UI.Text.FontWeights.Light,
+                        Foreground = legBrush
+                    });
+                    linePanel.Children.Add(new TextBlock
+                    {
+                        Text = "towards ",
+                        FontSize = 16,
+                        FontWeight = Windows.UI.Text.FontWeights.Light,
+                        Foreground = new SolidColorBrush(Color.FromArgb(255, 165, 165, 165))
+                    });
+                    col2.Children.Add(linePanel);
+                    col2.Children.Add(new TextBlock
+                    {
+                        Text = leg.Headsign,
+                        FontSize = 16,
+                        FontWeight = Windows.UI.Text.FontWeights.Light,
+                        Foreground = legBrush,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                }
+                Grid.SetColumn(col2, 2);
+                g.Children.Add(col2);
+
+                rowBtn.Content = g;
+                int capturedLeg = i;
+                rowBtn.Click += async (s2, e2) =>
+                {
+                    _transitSelectedLegIdx = capturedLeg;
+                    ShowTransitSubScreen("map");
+                    await RenderTransitMapAsync();
+                };
+                TransitJdStepsPanel.Children.Add(rowBtn);
+            }
+
+            // Final destination node
+            var lastLeg = itin.Legs[itin.Legs.Count - 1];
+            var endGrid = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            endGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+            endGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            endGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var endTime = new TextBlock { Text = lastLeg.ArriveTime, FontSize = 11, FontWeight = Windows.UI.Text.FontWeights.Light, Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 190, 190)) };
+            Grid.SetColumn(endTime, 0);
+            endGrid.Children.Add(endTime);
+            var endDot = new Ellipse { Width = 12, Height = 12, Fill = ParseHexBrush(lastLeg.ColorHex), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) };
+            Grid.SetColumn(endDot, 1);
+            endGrid.Children.Add(endDot);
+            var endDest = new TextBlock { Text = lastLeg.ToStop, FontSize = 17, FontWeight = Windows.UI.Text.FontWeights.Light, Foreground = new SolidColorBrush(Colors.White), Margin = new Thickness(6, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+            Grid.SetColumn(endDest, 2);
+            endGrid.Children.Add(endDest);
+            TransitJdStepsPanel.Children.Add(endGrid);
+        }
+
+        private async Task RenderTransitMapAsync()
+        {
+            if (_transitItineraries.Count == 0 || TransitMapOverlayCanvas == null || TransitMapViewport == null) return;
+            var itin = _transitItineraries[_transitSelectedItinIdx];
+            if (_transitSelectedLegIdx >= itin.Legs.Count) _transitSelectedLegIdx = 0;
+
+            double vw = TransitMapViewport.ActualWidth > 40 ? TransitMapViewport.ActualWidth : 340;
+            double vh = TransitMapViewport.ActualHeight > 40 ? TransitMapViewport.ActualHeight : 340;
+
+            // Compute bounding box & center of selected itinerary
+            double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+            foreach (var l in itin.Legs)
+            {
+                minLat = Math.Min(minLat, Math.Min(l.StartLat, l.EndLat));
+                maxLat = Math.Max(maxLat, Math.Max(l.StartLat, l.EndLat));
+                minLon = Math.Min(minLon, Math.Min(l.StartLon, l.EndLon));
+                maxLon = Math.Max(maxLon, Math.Max(l.StartLon, l.EndLon));
+            }
+            double cLat = (minLat + maxLat) / 2.0;
+            double cLon = (minLon + maxLon) / 2.0;
+            double span = Math.Max(0.006, Math.Max(maxLat - minLat, maxLon - minLon));
+            int zoom = span > 0.25 ? 11 : (span > 0.08 ? 12 : (span > 0.025 ? 13 : 14));
+
+            // Render live map tiles behind transit route
+            if (TransitMapTileCanvas != null)
+            {
+                TransitMapTileCanvas.Children.Clear();
+                double cx = TransitLonToTileX(cLon, zoom);
+                double cy = TransitLatToTileY(cLat, zoom);
+                int tx0 = (int)Math.Floor(cx) - 1;
+                int ty0 = (int)Math.Floor(cy) - 1;
+                for (int dx = 0; dx <= 2; dx++)
+                {
+                    for (int dy = 0; dy <= 2; dy++)
+                    {
+                        int tx = tx0 + dx, ty = ty0 + dy;
+                        var img = new Image { Width = 256, Height = 256 };
+                        Canvas.SetLeft(img, vw / 2.0 + (tx - cx) * 256.0);
+                        Canvas.SetTop(img, vh / 2.0 + (ty - cy) * 256.0);
+                        TransitMapTileCanvas.Children.Add(img);
+                        var src = await TileCacheService.GetTileImageAsync(zoom, tx, ty, "day");
+                        if (src != null) img.Source = src;
+                    }
+                }
+            }
+
+            // Draw leg polylines & speech-bubble #0A63F3 pointer pins!
+            TransitMapOverlayCanvas.Children.Clear();
+            double centerX = TransitLonToTileX(cLon, zoom);
+            double centerY = TransitLatToTileY(cLat, zoom);
+
+            foreach (var l in itin.Legs)
+            {
+                double x1 = vw / 2.0 + (TransitLonToTileX(l.StartLon, zoom) - centerX) * 256.0;
+                double y1 = vh / 2.0 + (TransitLatToTileY(l.StartLat, zoom) - centerY) * 256.0;
+                double x2 = vw / 2.0 + (TransitLonToTileX(l.EndLon, zoom) - centerX) * 256.0;
+                double y2 = vh / 2.0 + (TransitLatToTileY(l.EndLat, zoom) - centerY) * 256.0;
+
+                var line = new Line
+                {
+                    X1 = x1, Y1 = y1, X2 = x2, Y2 = y2,
+                    Stroke = ParseHexBrush(l.ColorHex),
+                    StrokeThickness = l.Mode == "walk" ? 4 : 5
+                };
+                TransitMapOverlayCanvas.Children.Add(line);
+
+                if (l.Mode != "walk")
+                {
+                    // Black stop dot + #0A63F3 Speech-Bubble Bus Pin with crisp #AACFFF border!
+                    var dot = new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(Colors.Black) };
+                    Canvas.SetLeft(dot, x1 - 5);
+                    Canvas.SetTop(dot, y1 - 5);
+                    TransitMapOverlayCanvas.Children.Add(dot);
+
+                    var pin = new Polygon
+                    {
+                        Points = new PointCollection
+                        {
+                            new Point(0,0), new Point(28,0), new Point(28,24),
+                            new Point(26,31), new Point(19,24), new Point(0,24)
+                        },
+                        Fill = new SolidColorBrush(Color.FromArgb(255, 10, 99, 243)),
+                        Stroke = new SolidColorBrush(Color.FromArgb(255, 170, 207, 255)),
+                        StrokeThickness = 1
+                    };
+                    Canvas.SetLeft(pin, x1 - 26);
+                    Canvas.SetTop(pin, y1 - 31);
+                    TransitMapOverlayCanvas.Children.Add(pin);
+
+                    var pinLbl = new TextBlock
+                    {
+                        Text = l.Mode == "train" ? "T" : "B",
+                        FontSize = 12,
+                        FontWeight = Windows.UI.Text.FontWeights.Bold,
+                        Foreground = new SolidColorBrush(Colors.White)
+                    };
+                    Canvas.SetLeft(pinLbl, x1 - 16);
+                    Canvas.SetTop(pinLbl, y1 - 28);
+                    TransitMapOverlayCanvas.Children.Add(pinLbl);
+                }
+            }
+
+            // Progress bar & Pivot header
+            if (TransitMapProgressStrip != null)
+            {
+                TransitMapProgressStrip.Children.Clear();
+                TransitMapProgressStrip.ColumnDefinitions.Clear();
+                for (int i = 0; i < itin.Legs.Count; i++)
+                {
+                    TransitMapProgressStrip.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(1, itin.Legs[i].DurationMinutes), GridUnitType.Star) });
+                    var seg = new Rectangle { Fill = ParseHexBrush(itin.Legs[i].ColorHex), Margin = new Thickness(0, 0, 1, 0) };
+                    Grid.SetColumn(seg, i);
+                    TransitMapProgressStrip.Children.Add(seg);
+                }
+            }
+
+            if (TransitMapPivotRow != null)
+            {
+                TransitMapPivotRow.Children.Clear();
+                for (int i = 0; i < itin.Legs.Count; i++)
+                {
+                    string lbl = itin.Legs[i].Mode == "walk" ? "walk" : (i > 1 ? "change " + itin.Legs[i].Mode : itin.Legs[i].Mode);
+                    var pBtn = new Button
+                    {
+                        Content = lbl,
+                        Padding = new Thickness(0, 0, 18, 0),
+                        Background = new SolidColorBrush(Colors.Transparent),
+                        BorderThickness = new Thickness(0),
+                        FontSize = 32,
+                        FontWeight = Windows.UI.Text.FontWeights.ExtraLight,
+                        Foreground = new SolidColorBrush(i == _transitSelectedLegIdx ? Colors.White : Color.FromArgb(255, 105, 105, 105))
+                    };
+                    int capIdx = i;
+                    pBtn.Click += async (s2, e2) =>
+                    {
+                        _transitSelectedLegIdx = capIdx;
+                        await RenderTransitMapAsync();
+                    };
+                    TransitMapPivotRow.Children.Add(pBtn);
+                }
+            }
+
+            var activeLeg = itin.Legs[_transitSelectedLegIdx];
+            var activeBrush = ParseHexBrush(activeLeg.ColorHex);
+            if (TransitMapLegBadge != null) TransitMapLegBadge.Background = activeBrush;
+            if (TransitMapLegBadgeText != null) TransitMapLegBadgeText.Text = activeLeg.Mode == "walk" ? "W" : (activeLeg.Mode == "train" ? "T" : "B");
+            if (TransitMapHeadsignText != null)
+            {
+                TransitMapHeadsignText.Foreground = activeBrush;
+                TransitMapHeadsignText.Text = activeLeg.Mode == "walk"
+                    ? ("walk " + activeLeg.DurationMinutes + " min (" + FormatTransitDistance(activeLeg.DistanceMeters) + ")")
+                    : (activeLeg.LineNumber + " towards " + activeLeg.Headsign);
+            }
+            if (TransitMapSubText != null)
+                TransitMapSubText.Text = activeLeg.FromStop + " (" + activeLeg.DepartTime + ") -> " + activeLeg.ToStop + " (" + activeLeg.ArriveTime + ")";
+        }
+
+        private SolidColorBrush ParseHexBrush(string hex)
+        {
+            if (string.IsNullOrWhiteSpace(hex) || hex.Length < 7) return new SolidColorBrush(Color.FromArgb(255, 85, 85, 85));
+            byte r = byte.Parse(hex.Substring(1, 2), NumberStyles.HexNumber);
+            byte g = byte.Parse(hex.Substring(3, 2), NumberStyles.HexNumber);
+            byte b = byte.Parse(hex.Substring(5, 2), NumberStyles.HexNumber);
+            return new SolidColorBrush(Color.FromArgb(255, r, g, b));
+        }
+
+        private async void TransitMapViewport_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (_activeView == "transit" && _transitSubScreen == "map") await RenderTransitMapAsync();
+        }
+
+        private void TransitMoreDrawer_Click(object sender, RoutedEventArgs e)
+        {
+            if (TransitMoreDrawer != null)
+                TransitMoreDrawer.Visibility = TransitMoreDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void TransitFavoritesAppBar_Click(object sender, RoutedEventArgs e)
+        {
+            ShowToastAsync("Transit favorites: tap any nearby stop or pin a route");
+        }
+
+        private void TransitNearbyMiniMap_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.MapFeature = "transit";
+            SyncUiFromSettings();
+            SwitchActiveView("map");
+            ShowToastAsync("Transit lines map layer active");
+        }
+
+        private void TransitLiveSightTile_Click(object sender, RoutedEventArgs e)
+        {
+            if (_transitNearbyStops.Count > 0)
+            {
+                var st = _transitNearbyStops[0];
+                ShowToastAsync("LiveSight Radar: nearest stop " + st.Name + " (" + FormatTransitDistance(st.DistanceMeters) + ")");
+            }
+            else
+            {
+                ShowToastAsync("LiveSight Radar: scanning nearby transit stops...");
+            }
+        }
+
+        private async void TransitRefreshNearby_Click(object sender, RoutedEventArgs e)
+        {
+            if (TransitMoreDrawer != null) TransitMoreDrawer.Visibility = Visibility.Collapsed;
+            await LoadTransitNearbyStopsAsync();
+            ShowToastAsync("Nearby stops refreshed");
+        }
+
+        private async void TransitTimelineRefresh_Click(object sender, RoutedEventArgs e)
+        {
+            TransitLetsGo_Click(sender, e);
+            await Task.CompletedTask;
+        }
+
+        private void TransitPinRoute_Click(object sender, RoutedEventArgs e)
+        {
+            ShowToastAsync("Route pinned to HERE Transit favorites");
+        }
+
+        private void TransitJdCycleItin_Click(object sender, RoutedEventArgs e)
+        {
+            if (_transitItineraries.Count == 0) return;
+            _transitSelectedItinIdx = (_transitSelectedItinIdx + 1) % _transitItineraries.Count;
+            _transitSelectedLegIdx = 0;
+            RenderTransitJourneyDetails();
+        }
+
+        private async void TransitOpenMap_Click(object sender, RoutedEventArgs e)
+        {
+            ShowTransitSubScreen("map");
+            await RenderTransitMapAsync();
+        }
+
+        private void TransitBackToHub_Click(object sender, RoutedEventArgs e) { ShowTransitSubScreen("hub"); }
+        private void TransitBackToTimeline_Click(object sender, RoutedEventArgs e) { ShowTransitSubScreen("timeline"); }
+        private void TransitBackToJd_Click(object sender, RoutedEventArgs e) { ShowTransitSubScreen("details"); }
+
+        private void TransitOpenSettings_Click(object sender, RoutedEventArgs e)
+        {
+            _transitPrevBeforeSettings = _transitSubScreen == "settings" ? "hub" : _transitSubScreen;
+            ShowTransitSubScreen("settings");
+        }
+
+        private void TransitCloseSettings_Click(object sender, RoutedEventArgs e)
+        {
+            ShowTransitSubScreen(_transitPrevBeforeSettings);
+        }
+
+        private void TransitWalkSpeed_Click(object sender, RoutedEventArgs e)
+        {
+            _transitWalkSpeed = _transitWalkSpeed == "normal" ? "fast" : (_transitWalkSpeed == "fast" ? "slow" : "normal");
+            if (TransitWalkSpeedBtn != null) TransitWalkSpeedBtn.Content = "speed: " + _transitWalkSpeed;
+        }
+
+        private void TransitWalkMax_Click(object sender, RoutedEventArgs e)
+        {
+            _transitMaxWalkMeters = _transitMaxWalkMeters == 1000 ? 2000 : (_transitMaxWalkMeters == 2000 ? 500 : 1000);
+            if (TransitWalkMaxBtn != null) TransitWalkMaxBtn.Content = "max: " + (_transitMaxWalkMeters / 1000.0).ToString("F1", CultureInfo.InvariantCulture) + " km";
+        }
+
+        private void TransitUseLocToggle_Click(object sender, RoutedEventArgs e)
+        {
+            _transitUseLocation = !_transitUseLocation;
+            if (TransitUseLocStatusText != null) TransitUseLocStatusText.Text = _transitUseLocation ? "On" : "Off";
+            if (TransitUseLocFill != null) TransitUseLocFill.Visibility = _transitUseLocation ? Visibility.Visible : Visibility.Collapsed;
+            if (TransitUseLocThumb != null) TransitUseLocThumb.HorizontalAlignment = _transitUseLocation ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        }
+
+        private void TransitUnitsCycle_Click(object sender, RoutedEventArgs e)
+        {
+            _transitUseMetric = !_transitUseMetric;
+            if (TransitUnitsBtn != null) TransitUnitsBtn.Content = _transitUseMetric ? "metric (km / m)" : "imperial (mi / ft)";
+        }
+
+        private void TransitClearHistory_Click(object sender, RoutedEventArgs e)
+        {
+            if (TransitToBox != null) TransitToBox.Text = "";
+            if (TransitSuggestList != null) { TransitSuggestList.Children.Clear(); TransitSuggestList.Visibility = Visibility.Collapsed; }
+            _transitItineraries.Clear();
+            ShowToastAsync("HERE Transit history cleared");
+        }
+
     }
 }

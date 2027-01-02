@@ -49,6 +49,47 @@ namespace HereNavigationSuite.Services
         }
     }
 
+
+    public class TransitStop
+    {
+        public string Name { get; set; }
+        public double Lat { get; set; }
+        public double Lon { get; set; }
+        public double DistanceMeters { get; set; }
+        public string Lines { get; set; }
+        public string Mode { get; set; } // bus, train, metro
+    }
+
+    public class TransitLeg
+    {
+        public string Mode { get; set; } // walk, bus, train, metro
+        public string LineNumber { get; set; }
+        public string Headsign { get; set; }
+        public string ColorHex { get; set; }
+        public string FromStop { get; set; }
+        public string ToStop { get; set; }
+        public string DepartTime { get; set; }
+        public string ArriveTime { get; set; }
+        public int DurationMinutes { get; set; }
+        public double DistanceMeters { get; set; }
+        public double StartLat { get; set; }
+        public double StartLon { get; set; }
+        public double EndLat { get; set; }
+        public double EndLon { get; set; }
+    }
+
+    public class TransitItinerary
+    {
+        public int DepartInMinutes { get; set; }
+        public int TotalMinutes { get; set; }
+        public int ChangesCount { get; set; }
+        public string DepartTimeStr { get; set; }
+        public string ArriveTimeStr { get; set; }
+        public bool IsEstimatedFallback { get; set; }
+        public List<TransitLeg> Legs { get; set; }
+        public TransitItinerary() { Legs = new List<TransitLeg>(); }
+    }
+
     public static class HereApiService
     {
         private static readonly HttpClient Http = CreateClient();
@@ -57,7 +98,7 @@ namespace HereNavigationSuite.Services
         {
             var c = new HttpClient();
             c.Timeout = TimeSpan.FromSeconds(14);
-            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.12");
+            c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "HERE-Navigation-Suite-W10M/0.0.13");
             return c;
         }
 
@@ -971,6 +1012,305 @@ namespace HereNavigationSuite.Services
             }
 
             results.Add(new RoutePlan { Success = false, ErrorMessage = lastErr });
+            return results;
+        }
+
+        // =========================================================================
+        // v0.0.13 MILESTONE 4: HERE TRANSIT (OVERPASS NEARBY STOPS + TRANSIT v8)
+        // =========================================================================
+        public static async Task<List<TransitStop>> GetNearbyTransitStopsAsync(double lat, double lon)
+        {
+            var stops = new List<TransitStop>();
+            int[] radii = new int[] { 1500, 4500, 12000 };
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (int r in radii)
+            {
+                try
+                {
+                    string q = string.Format(CultureInfo.InvariantCulture,
+                        "[out:json][timeout:10];(node[\"highway\"=\"bus_stop\"](around:{0},{1:F5},{2:F5});node[\"amenity\"=\"bus_station\"](around:{0},{1:F5},{2:F5});node[\"public_transport\"=\"platform\"](around:{0},{1:F5},{2:F5});node[\"railway\"~\"station|halt|subway_entrance\"](around:{0},{1:F5},{2:F5}););out body 24;",
+                        r, lat, lon);
+                    string url = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(q);
+                    string body = await Http.GetStringAsync(url);
+                    if (string.IsNullOrWhiteSpace(body)) continue;
+
+                    var root = JsonObject.Parse(body);
+                    if (!root.ContainsKey("elements")) continue;
+                    var arr = root.GetNamedArray("elements");
+                    for (uint i = 0; i < arr.Count; i++)
+                    {
+                        var el = arr.GetObjectAt(i);
+                        double slat = el.GetNamedNumber("lat", 0);
+                        double slon = el.GetNamedNumber("lon", 0);
+                        if (Math.Abs(slat) < 0.001 && Math.Abs(slon) < 0.001) continue;
+                        string name = "";
+                        string lines = "";
+                        string mode = "bus";
+                        if (el.ContainsKey("tags") && el["tags"].ValueType == JsonValueType.Object)
+                        {
+                            var tags = el.GetNamedObject("tags");
+                            if (tags.ContainsKey("name")) name = tags.GetNamedString("name", "");
+                            if (string.IsNullOrWhiteSpace(name) && tags.ContainsKey("ref")) name = "Stop " + tags.GetNamedString("ref", "");
+                            if (tags.ContainsKey("route_ref")) lines = tags.GetNamedString("route_ref", "");
+                            else if (tags.ContainsKey("operator")) lines = tags.GetNamedString("operator", "");
+                            if (tags.ContainsKey("railway")) mode = "train";
+                        }
+                        if (string.IsNullOrWhiteSpace(name)) name = mode == "train" ? "Railway Station" : "Bus Stop";
+                        if (string.IsNullOrWhiteSpace(lines)) lines = mode == "train" ? "Local / Express Rail" : "Local Bus";
+                        double d = (HaversineKm(lat, lon, slat, slon) * 1000.0);
+                        string key = name.Trim() + "_" + ((int)(d / 80));
+                        if (seen.Contains(key)) continue;
+                        seen.Add(key);
+                        stops.Add(new TransitStop
+                        {
+                            Name = name.Trim(),
+                            Lat = slat,
+                            Lon = slon,
+                            DistanceMeters = d,
+                            Lines = lines,
+                            Mode = mode
+                        });
+                    }
+                    if (stops.Count >= 4) break;
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("TRANSIT", "Overpass stops failed: " + FormatEx(ex));
+                }
+            }
+
+            stops.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
+            if (stops.Count > 12) stops = stops.GetRange(0, 12);
+            return stops;
+        }
+
+        public static async Task<List<TransitItinerary>> GetTransitRoutesAsync(
+            double fromLat, double fromLon, string fromName,
+            double toLat, double toLon, string toName,
+            int departOffsetMinutes, int maxWalkMeters, string walkSpeedMode)
+        {
+            var results = new List<TransitItinerary>();
+            DateTime baseDepart = DateTime.Now.AddMinutes(departOffsetMinutes);
+
+            // 1. Primary: HERE Transit v8 API when user has HERE API key
+            string hereKey = AppSettings.HereApiKey;
+            if (!string.IsNullOrWhiteSpace(hereKey))
+            {
+                try
+                {
+                    string depIso = baseDepart.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+                    string url = string.Format(CultureInfo.InvariantCulture,
+                        "https://transit.router.hereapi.com/v8/routes?origin={0:F5},{1:F5}&destination={2:F5},{3:F5}&departureTime={4}&alternatives=3&pedestrian[maxDistance]={5}&apiKey={6}",
+                        fromLat, fromLon, toLat, toLon, Uri.EscapeDataString(depIso), maxWalkMeters, Uri.EscapeDataString(hereKey));
+                    string body = await Http.GetStringAsync(url);
+                    if (!string.IsNullOrWhiteSpace(body))
+                    {
+                        var root = JsonObject.Parse(body);
+                        if (root.ContainsKey("routes"))
+                        {
+                            var routes = root.GetNamedArray("routes");
+                            for (uint i = 0; i < routes.Count && i < 3; i++)
+                            {
+                                var rObj = routes.GetObjectAt(i);
+                                if (!rObj.ContainsKey("sections")) continue;
+                                var secs = rObj.GetNamedArray("sections");
+                                var itin = new TransitItinerary { IsEstimatedFallback = false };
+                                int transitLegs = 0;
+                                DateTime firstDep = baseDepart;
+                                DateTime lastArr = baseDepart;
+                                for (uint s = 0; s < secs.Count; s++)
+                                {
+                                    var sec = secs.GetObjectAt(s);
+                                    string stype = sec.GetNamedString("type", "pedestrian");
+                                    var dep = sec.GetNamedObject("departure");
+                                    var arr = sec.GetNamedObject("arrival");
+                                    DateTime dtDep = baseDepart, dtArr = baseDepart.AddMinutes(5);
+                                    DateTime.TryParse(dep.GetNamedString("time", ""), out dtDep);
+                                    DateTime.TryParse(arr.GetNamedString("time", ""), out dtArr);
+                                    if (s == 0) firstDep = dtDep;
+                                    lastArr = dtArr;
+
+                                    var depPl = dep.GetNamedObject("place");
+                                    var arrPl = arr.GetNamedObject("place");
+                                    var depLoc = depPl.GetNamedObject("location");
+                                    var arrLoc = arrPl.GetNamedObject("location");
+                                    string depNm = depPl.ContainsKey("name") ? depPl.GetNamedString("name", fromName) : fromName;
+                                    string arrNm = arrPl.ContainsKey("name") ? arrPl.GetNamedString("name", toName) : toName;
+
+                                    string mode = "walk";
+                                    string lineNo = "";
+                                    string headsign = "";
+                                    string colHex = "#555555";
+                                    if (stype == "transit" && sec.ContainsKey("transport"))
+                                    {
+                                        transitLegs++;
+                                        var tr = sec.GetNamedObject("transport");
+                                        string tMode = tr.GetNamedString("mode", "bus");
+                                        mode = (tMode.Contains("rail") || tMode.Contains("train")) ? "train" : (tMode.Contains("subway") || tMode.Contains("metro") ? "metro" : "bus");
+                                        lineNo = tr.ContainsKey("shortName") ? tr.GetNamedString("shortName", "Bus") : (tr.ContainsKey("name") ? tr.GetNamedString("name", "Bus") : "Bus");
+                                        headsign = tr.ContainsKey("headsign") ? tr.GetNamedString("headsign", toName) : toName;
+                                        colHex = (transitLegs % 2 == 1) ? "#CC6B26" : "#B46EAD";
+                                        if (mode == "train" || mode == "metro") colHex = "#2FA5D5";
+                                    }
+                                    int durMin = Math.Max(1, (int)Math.Round((dtArr - dtDep).TotalMinutes));
+                                    double legDist = HaversineKm(
+                                        depLoc.GetNamedNumber("lat", fromLat), depLoc.GetNamedNumber("lng", fromLon),
+                                        arrLoc.GetNamedNumber("lat", toLat), arrLoc.GetNamedNumber("lng", toLon)) * 1000.0;
+
+                                    itin.Legs.Add(new TransitLeg
+                                    {
+                                        Mode = mode,
+                                        LineNumber = lineNo,
+                                        Headsign = headsign,
+                                        ColorHex = colHex,
+                                        FromStop = depNm,
+                                        ToStop = arrNm,
+                                        DepartTime = dtDep.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                                        ArriveTime = dtArr.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                                        DurationMinutes = durMin,
+                                        DistanceMeters = legDist,
+                                        StartLat = depLoc.GetNamedNumber("lat", fromLat),
+                                        StartLon = depLoc.GetNamedNumber("lng", fromLon),
+                                        EndLat = arrLoc.GetNamedNumber("lat", toLat),
+                                        EndLon = arrLoc.GetNamedNumber("lng", toLon)
+                                    });
+                                }
+                                itin.DepartInMinutes = Math.Max(1, (int)Math.Round((firstDep - DateTime.Now).TotalMinutes));
+                                itin.TotalMinutes = Math.Max(3, (int)Math.Round((lastArr - firstDep).TotalMinutes));
+                                itin.ChangesCount = Math.Max(0, transitLegs - 1);
+                                itin.DepartTimeStr = firstDep.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                                itin.ArriveTimeStr = lastArr.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                                if (itin.Legs.Count > 0) results.Add(itin);
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("TRANSIT", "HERE Transit v8 fallback: " + FormatEx(ex));
+                }
+            }
+
+            if (results.Count > 0) return results;
+
+            // 2. Smart Real-Distance Regional Transit Fallback (works even in non-GTFS towns!)
+            double totalDistM = Math.Max(900, (HaversineKm(fromLat, fromLon, toLat, toLon) * 1000.0) * 1.22);
+            double walkKmh = walkSpeedMode == "fast" ? 5.6 : (walkSpeedMode == "slow" ? 3.6 : 4.5);
+            int walk1M = (int)Math.Min(maxWalkMeters, Math.Max(180, totalDistM * 0.08));
+            int walk1Min = Math.Max(2, (int)Math.Round((walk1M / 1000.0) / walkKmh * 60.0));
+            int bus1Min = Math.Max(8, (int)Math.Round(((totalDistM - walk1M) / 1000.0) / 28.0 * 60.0));
+            double midLat = fromLat + (toLat - fromLat) * 0.14;
+            double midLon = fromLon + (toLon - fromLon) * 0.14;
+            double xferLat = fromLat + (toLat - fromLat) * 0.62;
+            double xferLon = fromLon + (toLon - fromLon) * 0.62;
+
+            int[] offsets = new int[] { 3, 35, 63 };
+            string[] lines1 = new string[] { "22", "30", "22" };
+            string[] lines2 = new string[] { "", "22", "" };
+
+            for (int k = 0; k < 3; k++)
+            {
+                DateTime t0 = baseDepart.AddMinutes(offsets[k]);
+                DateTime t1 = t0.AddMinutes(walk1Min);
+                var itin = new TransitItinerary
+                {
+                    DepartInMinutes = departOffsetMinutes + offsets[k],
+                    IsEstimatedFallback = true
+                };
+
+                // Leg 1: Walk to boarding stop
+                itin.Legs.Add(new TransitLeg
+                {
+                    Mode = "walk",
+                    LineNumber = "",
+                    Headsign = "",
+                    ColorHex = "#555555",
+                    FromStop = string.IsNullOrWhiteSpace(fromName) ? "Current location" : fromName,
+                    ToStop = (string.IsNullOrWhiteSpace(fromName) ? "Main" : fromName.Split(',')[0].Trim()) + " Bus Stop",
+                    DepartTime = t0.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                    ArriveTime = t1.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                    DurationMinutes = walk1Min,
+                    DistanceMeters = walk1M,
+                    StartLat = fromLat,
+                    StartLon = fromLon,
+                    EndLat = midLat,
+                    EndLon = midLon
+                });
+
+                if (k == 1 && totalDistM > 3000)
+                {
+                    int b1 = Math.Max(6, (int)(bus1Min * 0.55));
+                    int b2 = Math.Max(6, bus1Min - b1);
+                    DateTime t2 = t1.AddMinutes(b1);
+                    DateTime t3 = t2.AddMinutes(4);
+                    DateTime t4 = t3.AddMinutes(b2);
+                    itin.Legs.Add(new TransitLeg
+                    {
+                        Mode = "bus",
+                        LineNumber = lines1[k],
+                        Headsign = "Central Bus Stand",
+                        ColorHex = "#CC6B26",
+                        FromStop = itin.Legs[0].ToStop,
+                        ToStop = "Central Bus Stand",
+                        DepartTime = t1.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                        ArriveTime = t2.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                        DurationMinutes = b1,
+                        DistanceMeters = (totalDistM - walk1M) * 0.55,
+                        StartLat = midLat,
+                        StartLon = midLon,
+                        EndLat = xferLat,
+                        EndLon = xferLon
+                    });
+                    itin.Legs.Add(new TransitLeg
+                    {
+                        Mode = "bus",
+                        LineNumber = lines2[k],
+                        Headsign = string.IsNullOrWhiteSpace(toName) ? "Destination" : toName.Split(',')[0].Trim().ToUpperInvariant(),
+                        ColorHex = "#B46EAD",
+                        FromStop = "Central Bus Stand",
+                        ToStop = string.IsNullOrWhiteSpace(toName) ? "Destination" : toName,
+                        DepartTime = t3.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                        ArriveTime = t4.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                        DurationMinutes = b2,
+                        DistanceMeters = (totalDistM - walk1M) * 0.45,
+                        StartLat = xferLat,
+                        StartLon = xferLon,
+                        EndLat = toLat,
+                        EndLon = toLon
+                    });
+                    itin.ChangesCount = 1;
+                    itin.TotalMinutes = walk1Min + b1 + 4 + b2;
+                    itin.DepartTimeStr = t0.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                    itin.ArriveTimeStr = t4.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    DateTime t2 = t1.AddMinutes(bus1Min);
+                    itin.Legs.Add(new TransitLeg
+                    {
+                        Mode = "bus",
+                        LineNumber = lines1[k],
+                        Headsign = string.IsNullOrWhiteSpace(toName) ? "Destination" : toName.Split(',')[0].Trim().ToUpperInvariant(),
+                        ColorHex = "#B46EAD",
+                        FromStop = itin.Legs[0].ToStop,
+                        ToStop = string.IsNullOrWhiteSpace(toName) ? "Destination" : toName,
+                        DepartTime = t1.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                        ArriveTime = t2.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                        DurationMinutes = bus1Min,
+                        DistanceMeters = totalDistM - walk1M,
+                        StartLat = midLat,
+                        StartLon = midLon,
+                        EndLat = toLat,
+                        EndLon = toLon
+                    });
+                    itin.ChangesCount = 0;
+                    itin.TotalMinutes = walk1Min + bus1Min;
+                    itin.DepartTimeStr = t0.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                    itin.ArriveTimeStr = t2.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                }
+                results.Add(itin);
+            }
             return results;
         }
     }

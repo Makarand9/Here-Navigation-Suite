@@ -2091,7 +2091,7 @@
                     </Grid>
                     <TextBlock Text="about" FontSize="52" FontWeight="SemiLight" Foreground="#FFFFFF" Margin="0,-6,0,24" />
 
-                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.12" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
+                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.13" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
                     <TextBlock Text="with map data HERE / OSM offline" FontSize="15" Foreground="#8C8C8C" Margin="0,2,0,30" />
 
                     <!-- Airy Unboxed SemiLight Links (Matching WP8.1 About Reference) -->
@@ -2105,5 +2105,415 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 6: MILESTONE 4 — HERE TRANSIT SUITE (ALL 5 WP8.1 SCREENS + LAND) -->
+        <!-- ===================================================================== -->
+        <Grid x:Name="TransitViewRoot" Visibility="Collapsed" Background="#000000" SizeChanged="TransitViewRoot_SizeChanged">
+
+            <!-- SCREEN 1: HERE TRANSIT HUB (PLAN ROUTE + NEARBY PANORAMA) -->
+            <Grid x:Name="TransitHubScreen" Visibility="Visible" Background="#000000">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Grid x:Name="TransitHubBodyGrid" Grid.Row="0" Grid.Column="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- WP8.1 Panorama Title Header (Bus Logo + ExtraLight #2FA5D5 'HERE Trans' / Half-Cut 'RE Transit') -->
+                    <Grid Grid.Row="0" Height="82" Margin="0,12,0,4">
+                        <StackPanel x:Name="TransitHeaderPlanPanel" Orientation="Horizontal" Margin="16,4,0,0" VerticalAlignment="Center">
+                            <Canvas x:Name="TransitBusLogoCanvas" Width="46" Height="52" Margin="0,4,12,0">
+                                <Rectangle Canvas.Left="1.2" Canvas.Top="15.5" Width="3.8" Height="9.2" RadiusX="1.4" RadiusY="1.4" Fill="#FFFFFF" />
+                                <Rectangle Canvas.Left="41.0" Canvas.Top="15.5" Width="3.8" Height="9.2" RadiusX="1.4" RadiusY="1.4" Fill="#FFFFFF" />
+                                <Rectangle Canvas.Left="5" Canvas.Top="1.5" Width="36" Height="43.5" RadiusX="7" RadiusY="7" Fill="#FFFFFF" />
+                                <Rectangle Canvas.Left="13.5" Canvas.Top="5.2" Width="19" Height="3.4" RadiusX="1.6" RadiusY="1.6" Fill="#28B8F0" />
+                                <Rectangle Canvas.Left="8.2" Canvas.Top="13.0" Width="29.6" Height="18.8" RadiusX="1.8" RadiusY="1.8" Fill="#000000" />
+                                <Ellipse Canvas.Left="10.4" Canvas.Top="36.6" Width="3.4" Height="3.4" Fill="#000000" />
+                                <Ellipse Canvas.Left="32.2" Canvas.Top="36.6" Width="3.4" Height="3.4" Fill="#000000" />
+                                <Rectangle Canvas.Left="8.5" Canvas.Top="44" Width="5.2" Height="6.5" RadiusX="1.0" RadiusY="1.0" Fill="#FFFFFF" />
+                                <Rectangle Canvas.Left="32.3" Canvas.Top="44" Width="5.2" Height="6.5" RadiusX="1.0" RadiusY="1.0" Fill="#FFFFFF" />
+                            </Canvas>
+                            <TextBlock Text="HERE Transit" FontSize="54" FontWeight="ExtraLight" Foreground="#2FA5D5" VerticalAlignment="Center" Margin="0,-8,0,0" />
+                        </StackPanel>
+                        <!-- Half-Cut 'R' Panorama Title for NEARBY (left vertical stem clipped cleanly off left edge!) -->
+                        <TextBlock x:Name="TransitHeaderNearbyText" Visibility="Collapsed" Text="RE Transit" FontSize="54" FontWeight="ExtraLight" Foreground="#2FA5D5" VerticalAlignment="Center" Margin="-18,-8,0,0" />
+                    </Grid>
+
+                    <!-- Split-capable Content Area (Portrait = Tab Switch | Landscape = Side-by-Side!) -->
+                    <Grid x:Name="TransitHubSplitGrid" Grid.Row="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="TransitColPlan" Width="*" />
+                            <ColumnDefinition x:Name="TransitColNearby" Width="0" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- PANEL 1A: PLAN ROUTE -->
+                        <ScrollViewer x:Name="TransitPlanPane" Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="16,4,16,24">
+                                <Grid Margin="0,0,0,16">
+                                    <Button Content="PLAN ROUTE" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Left" Click="TransitTabPlan_Click" />
+                                    <Button x:Name="TransitPeekNearbyBtn" Content="NEARBY" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#666666" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,0,-58,0" Click="TransitTabNearby_Click" />
+                                </Grid>
+
+                                <TextBlock Text="DEPART" FontSize="12" Foreground="#48909F" Margin="0,4,0,2" />
+                                <Button x:Name="TransitDepartBtn" Content="now" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,2,0,14" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="26" FontWeight="Light" Click="TransitDepartCycle_Click" />
+
+                                <TextBlock Text="FROM" FontSize="12" Foreground="#48909F" Margin="0,6,0,2" />
+                                <TextBox x:Name="TransitFromBox" Text="Here, Current Location" Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="#2A2A2A" Foreground="#FFFFFF" FontSize="22" FontWeight="Light" Padding="0,4,0,8" Margin="0,0,0,14" />
+
+                                <TextBlock Text="TO" FontSize="12" Foreground="#48909F" Margin="0,6,0,2" />
+                                <TextBox x:Name="TransitToBox" PlaceholderText="choose destination" Background="Transparent" BorderThickness="0,0,0,1" BorderBrush="#2A2A2A" Foreground="#FFFFFF" FontSize="22" FontWeight="Light" Padding="0,4,0,8" Margin="0,0,0,10" TextChanged="TransitToBox_TextChanged" />
+
+                                <StackPanel x:Name="TransitSuggestList" Visibility="Collapsed" Background="#141414" Margin="0,0,0,12" />
+
+                                <Border HorizontalAlignment="Left" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000" Margin="0,12,0,16">
+                                    <Button x:Name="TransitLetsGoBtn" Content="let's go" Padding="18,6" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="18" FontWeight="SemiBold" Click="TransitLetsGo_Click" />
+                                </Border>
+
+                                <TextBlock x:Name="TransitPlanStatusText" Text="" FontSize="13" Foreground="#48909F" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <!-- PANEL 1B: NEARBY STOPS + MINI-MAP + LIVESIGHT EYE TILE -->
+                        <ScrollViewer x:Name="TransitNearbyPane" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="16,4,16,24">
+                                <Grid Margin="0,0,0,16">
+                                    <Button Content="NEARBY" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Left" Click="TransitTabNearby_Click" />
+                                    <Button x:Name="TransitPeekPlanBtn" Content="PLAN" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#666666" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,0,-32,0" Click="TransitTabPlan_Click" />
+                                </Grid>
+
+                                <!-- Mini-Map + #666666 LiveSight Pointed-Almond Eye Tile -->
+                                <Grid Height="96" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="96" />
+                                    </Grid.ColumnDefinitions>
+                                    <Button Grid.Column="0" Padding="0" Margin="0,0,6,0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#EAE7DF" BorderThickness="0" Click="TransitNearbyMiniMap_Click">
+                                        <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                            <Canvas Width="180" Height="96">
+                                                <Line X1="0" Y1="76" X2="180" Y2="12" Stroke="#C6A4D6" StrokeThickness="9" />
+                                                <Line X1="30" Y1="0" X2="120" Y2="96" Stroke="#FFFFFF" StrokeThickness="4" />
+                                                <Ellipse Canvas.Left="78" Canvas.Top="36" Width="20" Height="20" Fill="#000000" />
+                                                <Ellipse Canvas.Left="80" Canvas.Top="38" Width="16" Height="16" Fill="#FFFFFF" />
+                                                <Ellipse Canvas.Left="83" Canvas.Top="41" Width="10" Height="10" Fill="#58B824" />
+                                            </Canvas>
+                                        </Grid>
+                                    </Button>
+                                    <Button Grid.Column="1" Padding="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="#666666" BorderThickness="0" Click="TransitLiveSightTile_Click">
+                                        <Canvas Width="72" Height="72">
+                                            <!-- Pointed-Almond WP8.1 LiveSight Eye + Open-C Iris -->
+                                            <Polygon Points="6,36 22,20 36,16 50,20 66,36 50,52 36,56 22,52" Fill="#929292" />
+                                            <Ellipse Canvas.Left="22" Canvas.Top="22" Width="28" Height="28" Fill="#666666" />
+                                            <Ellipse Canvas.Left="26" Canvas.Top="26" Width="20" Height="20" Stroke="#929292" StrokeThickness="4" />
+                                            <Rectangle Canvas.Left="39" Canvas.Top="25" Width="9" Height="9" Fill="#666666" />
+                                            <Ellipse Canvas.Left="33" Canvas.Top="33" Width="6" Height="6" Fill="#929292" />
+                                        </Canvas>
+                                    </Button>
+                                </Grid>
+
+                                <TextBlock x:Name="TransitNearbyAddrText" Text="Locating nearby transit stops..." FontSize="13" Foreground="#8E8E8E" Margin="0,0,0,14" TextWrapping="Wrap" />
+                                <StackPanel x:Name="TransitNearbyStopsList" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+
+                <!-- HUB APPBAR (Bottom in Portrait / Right-Docked in Landscape) -->
+                <Grid x:Name="TransitHubAppBar" Grid.Row="1" Grid.Column="0" Background="#1F1F1F" MinHeight="52">
+                    <StackPanel x:Name="TransitHubAppBarButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Width="44" Height="44" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitFavoritesAppBar_Click">
+                            <Border Width="32" Height="32" CornerRadius="16" BorderBrush="#FFFFFF" BorderThickness="2">
+                                <TextBlock Text="&#x2605;" FontSize="16" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                            </Border>
+                        </Button>
+                    </StackPanel>
+                    <Button x:Name="TransitHubMoreBtn" HorizontalAlignment="Right" VerticalAlignment="Center" Width="44" Height="44" Background="Transparent" BorderThickness="0" Content="..." Foreground="#FFFFFF" FontSize="22" FontWeight="Bold" Click="TransitMoreDrawer_Click" />
+                </Grid>
+
+                <!-- HUB OVERFLOW DRAWER -->
+                <Border x:Name="TransitMoreDrawer" Grid.Row="0" Grid.Column="0" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Background="#1F1F1F" BorderBrush="#3A3A3A" BorderThickness="0,1,0,0" Padding="18,12">
+                    <StackPanel>
+                        <Button Content="HERE Transit settings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,8" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="21" FontWeight="Light" Click="TransitOpenSettings_Click" />
+                        <Button Content="refresh nearby stops" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,8" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="21" FontWeight="Light" Click="TransitRefreshNearby_Click" />
+                        <Button Content="HERE Maps" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,8" Background="Transparent" BorderThickness="0" Foreground="#2FA5D5" FontSize="21" FontWeight="Light" Click="NavToMap_Click" />
+                        <Button Content="HERE Drive+" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="0,8" Background="Transparent" BorderThickness="0" Foreground="#2FA5D5" FontSize="21" FontWeight="Light" Click="NavToDrive_Click" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- SCREEN 2: TRANSIT TIMELINE (GANTT DEPARTURE COLUMNS) -->
+            <Grid x:Name="TransitTimelineScreen" Visibility="Collapsed" Background="#000000">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- From / To Header Rows with Circular Star Buttons -->
+                <StackPanel Grid.Row="0" Margin="14,10,14,8">
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="48" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="32" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="From:" FontSize="14" FontWeight="Light" Foreground="#999999" VerticalAlignment="Center" />
+                        <TextBlock x:Name="TransitTimelineFromText" Grid.Column="1" Text="Current Location" FontSize="15" FontWeight="Light" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Border Grid.Column="2" Width="24" Height="24" CornerRadius="12" BorderBrush="#CCCCCC" BorderThickness="1.5" HorizontalAlignment="Right">
+                            <TextBlock Text="&#x2605;" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
+                        </Border>
+                    </Grid>
+                    <Rectangle Height="1" Fill="#3E3E3E" Margin="0,0,0,6" />
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="48" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="32" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="To:" FontSize="14" FontWeight="Light" Foreground="#999999" VerticalAlignment="Center" />
+                        <TextBlock x:Name="TransitTimelineToText" Grid.Column="1" Text="Destination" FontSize="15" FontWeight="Light" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Padding="0" Width="26" Height="26" Background="Transparent" BorderThickness="0" Click="TransitPinRoute_Click">
+                            <Border Width="24" Height="24" CornerRadius="12" BorderBrush="#CCCCCC" BorderThickness="1.5">
+                                <TextBlock Text="&#x2605;" FontSize="11" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
+                            </Border>
+                        </Button>
+                    </Grid>
+                    <Rectangle Height="1" Fill="#3E3E3E" />
+                </StackPanel>
+
+                <!-- Gantt Departure Grid -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <Grid Margin="0,6,8,16">
+                        <!-- 'now' angled bar -->
+                        <Grid VerticalAlignment="Top" Margin="0,0,0,0">
+                            <Border HorizontalAlignment="Left" Background="#8A96A4" Padding="8,2,14,2">
+                                <TextBlock Text="now" FontSize="12" FontWeight="SemiBold" Foreground="#101010" />
+                            </Border>
+                            <Rectangle Height="1" Fill="#78828C" VerticalAlignment="Bottom" />
+                        </Grid>
+
+                        <!-- Time Grid + 3 Interactive Gantt Columns -->
+                        <Grid Margin="0,24,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="64" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel x:Name="TransitTimeAxisPanel" Grid.Column="0" Margin="6,0,4,0" />
+                            <Grid x:Name="TransitGanttColumnsGrid" Grid.Column="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </ScrollViewer>
+
+                <!-- Timeline AppBar (refresh | pin to start | options | back) -->
+                <Grid Grid.Row="2" Background="#1F1F1F" Height="60">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Width="68" Height="56" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitTimelineRefresh_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#FFFFFF" BorderThickness="2" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#x21BB;" FontSize="16" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                </Border>
+                                <TextBlock Text="refresh" FontSize="10" Foreground="#CCCCCC" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Button>
+                        <Button Width="74" Height="56" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitPinRoute_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#FFFFFF" BorderThickness="2" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#x2605;" FontSize="15" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                </Border>
+                                <TextBlock Text="pin to start" FontSize="10" Foreground="#CCCCCC" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Button>
+                        <Button Width="68" Height="56" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitOpenSettings_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#FFFFFF" BorderThickness="2" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#x2699;" FontSize="16" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                </Border>
+                                <TextBlock Text="options" FontSize="10" Foreground="#CCCCCC" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                    <Button HorizontalAlignment="Left" VerticalAlignment="Center" Width="44" Height="44" Background="Transparent" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="20" Click="TransitBackToHub_Click" />
+                </Grid>
+            </Grid>
+
+            <!-- SCREEN 3: JOURNEY DETAILS (VERTICAL COLOR-CODED RAIL) -->
+            <Grid x:Name="TransitJourneyDetailsScreen" Visibility="Collapsed" Background="#000000">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid x:Name="TransitJdSplitGrid" Grid.Row="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition x:Name="TransitJdColLeft" Width="*" />
+                        <ColumnDefinition x:Name="TransitJdColRight" Width="0" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Header: JOURNEY DETAILS + 'in 36 min' + next peek -->
+                    <StackPanel x:Name="TransitJdHeaderPanel" Grid.Row="0" Grid.Column="0" Margin="16,12,16,8">
+                        <TextBlock Text="JOURNEY DETAILS" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,2">
+                            <Button x:Name="TransitJdTitleBtn" Content="in 36 min" Padding="0" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="44" FontWeight="ExtraLight" Click="TransitJdCycleItin_Click" />
+                            <Button x:Name="TransitJdNextPeekBtn" Content="in 1:03" Padding="18,0,0,0" Background="Transparent" BorderThickness="0" Foreground="#5A5A5A" FontSize="44" FontWeight="ExtraLight" Click="TransitJdCycleItin_Click" />
+                        </StackPanel>
+                        <TextBlock x:Name="TransitJdSummaryText" Text="1 change, 35 min total" FontSize="15" FontWeight="Light" Foreground="#8291A0" Margin="0,0,0,8" />
+                    </StackPanel>
+
+                    <!-- Vertical Rail Step List -->
+                    <ScrollViewer x:Name="TransitJdStepsScroll" Grid.Row="1" Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="TransitJdStepsPanel" Margin="10,4,16,24" />
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- Journey Details AppBar -->
+                <Grid Grid.Row="1" Background="#1F1F1F" Height="56">
+                    <Button HorizontalAlignment="Left" VerticalAlignment="Center" Width="44" Height="44" Background="Transparent" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="20" Click="TransitBackToTimeline_Click" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Button Width="68" Height="52" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitTimelineRefresh_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#FFFFFF" BorderThickness="2" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#x21BB;" FontSize="16" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                </Border>
+                                <TextBlock Text="refresh" FontSize="10" Foreground="#CCCCCC" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Button>
+                        <Button Width="68" Height="52" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitOpenMap_Click">
+                            <StackPanel HorizontalAlignment="Center">
+                                <Border Width="30" Height="30" CornerRadius="15" BorderBrush="#FFFFFF" BorderThickness="2" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#x25CE;" FontSize="15" Foreground="#FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                </Border>
+                                <TextBlock Text="map" FontSize="10" Foreground="#CCCCCC" HorizontalAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- SCREEN 4: TRANSIT MAP (LIVE ROUTE + SPEECH-BUBBLE #0A63F3 PINS + LEG PIVOT) -->
+            <Grid x:Name="TransitMapScreen" Visibility="Collapsed" Background="#000000">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="TransitMapRowTop" Height="*" />
+                    <RowDefinition x:Name="TransitMapRowBot" Height="162" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="TransitMapColLeft" Width="*" />
+                    <ColumnDefinition x:Name="TransitMapColRight" Width="0" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Interactive Transit Map Canvas -->
+                <Grid x:Name="TransitMapViewport" Grid.Row="0" Grid.Column="0" Background="#EAE7DF" SizeChanged="TransitMapViewport_SizeChanged">
+                    <Canvas x:Name="TransitMapTileCanvas" />
+                    <Canvas x:Name="TransitMapOverlayCanvas" />
+                    <Button HorizontalAlignment="Left" VerticalAlignment="Top" Margin="10,10,0,0" Width="40" Height="40" Padding="0" Background="#CC000000" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="20" Click="TransitBackToJd_Click" />
+                </Grid>
+
+                <!-- Progress Strip + Bottom/Right Leg Pivot Card -->
+                <Grid x:Name="TransitMapCardPanel" Grid.Row="1" Grid.Column="0" Background="#000000">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="8" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="TransitMapProgressStrip" Grid.Row="0" />
+                    <StackPanel Grid.Row="1" Margin="14,6,14,10">
+                        <StackPanel x:Name="TransitMapPivotRow" Orientation="Horizontal" Margin="0,0,0,8" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="36" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="TransitMapLegBadge" Grid.Column="0" Width="26" Height="28" CornerRadius="4" Background="#CC6B26" VerticalAlignment="Top" Margin="0,2,0,0">
+                                <TextBlock x:Name="TransitMapLegBadgeText" Text="B" FontSize="14" FontWeight="Bold" Foreground="#000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock x:Name="TransitMapHeadsignText" Text="30 towards CENTRAL BUS STAND" FontSize="17" FontWeight="Light" Foreground="#CC6B26" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TransitMapSubText" Text="10:29 AM - 10:52 AM" FontSize="13" FontWeight="Light" Foreground="#9A9A9A" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- SCREEN 5: HERE TRANSIT SETTINGS (OFFLINE WALK SETTINGS + UNITS + CLEAR HISTORY) -->
+            <Grid x:Name="TransitSettingsScreen" Visibility="Collapsed" Background="#000000">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14,18,28">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,2">
+                            <TextBlock Text="HERE Transit" FontSize="14" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                            <Button HorizontalAlignment="Right" Width="38" Height="38" Padding="0" Background="Transparent" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="22" Click="TransitCloseSettings_Click" />
+                        </Grid>
+                        <TextBlock Text="settings" FontSize="48" FontWeight="ExtraLight" Foreground="#FFFFFF" Margin="0,-6,0,22" />
+
+                        <Grid x:Name="TransitSettingsSplitGrid">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="TransitSetCol1" Width="*" />
+                                <ColumnDefinition x:Name="TransitSetCol2" Width="0" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Block 1: Walk settings + Use my location -->
+                            <StackPanel x:Name="TransitSetBlock1" Grid.Row="0" Grid.Column="0" Margin="0,0,12,20">
+                                <TextBlock Text="walk settings" FontSize="22" FontWeight="Light" Foreground="#FFFFFF" />
+                                <TextBlock Text="adjust your walking speed and max walking distance" FontSize="12" FontWeight="Light" Foreground="#8E8E8E" Margin="0,2,0,10" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,18">
+                                    <Border BorderBrush="#FFFFFF" BorderThickness="2" Margin="0,0,10,0">
+                                        <Button x:Name="TransitWalkSpeedBtn" Content="speed: normal" Padding="12,5" Background="#000000" BorderThickness="0" Foreground="#FFFFFF" FontSize="14" Click="TransitWalkSpeed_Click" />
+                                    </Border>
+                                    <Border BorderBrush="#FFFFFF" BorderThickness="2">
+                                        <Button x:Name="TransitWalkMaxBtn" Content="max: 1.0 km" Padding="12,5" Background="#000000" BorderThickness="0" Foreground="#FFFFFF" FontSize="14" Click="TransitWalkMax_Click" />
+                                    </Border>
+                                </StackPanel>
+
+                                <TextBlock Text="Use my location" FontSize="14" FontWeight="Light" Foreground="#8E8E8E" Margin="0,4,0,4" />
+                                <Grid Margin="0,0,0,12">
+                                    <TextBlock x:Name="TransitUseLocStatusText" Text="On" FontSize="22" FontWeight="Light" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                                    <Button HorizontalAlignment="Right" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitUseLocToggle_Click">
+                                        <Border Width="64" Height="28" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                            <Grid>
+                                                <Rectangle x:Name="TransitUseLocFill" Fill="#5A7FA3" Margin="2,2,16,2" />
+                                                <Rectangle x:Name="TransitUseLocThumb" Width="14" Fill="#FFFFFF" HorizontalAlignment="Right" />
+                                            </Grid>
+                                        </Border>
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Block 2: Units + Clear history -->
+                            <StackPanel x:Name="TransitSetBlock2" Grid.Row="1" Grid.Column="0" Margin="0,0,0,16">
+                                <TextBlock Text="Units" FontSize="14" FontWeight="Light" Foreground="#8E8E8E" Margin="0,0,0,6" />
+                                <Border BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000" Margin="0,0,0,22">
+                                    <Button x:Name="TransitUnitsBtn" Content="metric (km / m)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,8" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="16" FontWeight="Light" Click="TransitUnitsCycle_Click" />
+                                </Border>
+
+                                <Border HorizontalAlignment="Left" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                    <Button Content="clear history" Padding="16,7" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" Click="TransitClearHistory_Click" />
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
     </Grid>
 </Page>
