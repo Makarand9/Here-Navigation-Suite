@@ -1693,24 +1693,19 @@ namespace HereNavigationSuite
             if (MapGpsOuter != null) MapGpsOuter.Fill = white;
             if (MapGpsDot != null) MapGpsDot.Visibility = Visibility.Collapsed;
 
-            if (_gpsLockMode == 2)
+            // 1:1 WP8.1 HERE Maps My Location Philosophy:
+            // Static/North-Up (Mode 0/1) -> Clean solid green dot inside white ring (NO compass wedge!)
+            // Compass Follow (Mode 2) -> Solid white pie-wedge cone appears and rotates live with heading!
+            MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x56, 0x56, 0x56));
+            MapGpsBorder.BorderBrush = new SolidColorBrush(Colors.Transparent);
+            MapGpsRing.Fill = green;
+            if (MapGpsCompassWedge != null)
             {
-                var cyan = new SolidColorBrush(Color.FromArgb(0xFF, 0x38, 0xB5, 0xE6));
-                MapGpsBorder.BorderBrush = cyan;
-                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x16, 0x2A, 0x3A));
-                MapGpsRing.Fill = cyan;
+                MapGpsCompassWedge.Visibility = (_gpsLockMode == 2) ? Visibility.Visible : Visibility.Collapsed;
             }
-            else if (_gpsLockMode == 1)
+            if (MapGpsWedgeRotate != null)
             {
-                MapGpsBorder.BorderBrush = green;
-                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x28, 0x30, 0x36));
-                MapGpsRing.Fill = green;
-            }
-            else
-            {
-                MapGpsBorder.BorderBrush = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF));
-                MapGpsBorder.Background = new SolidColorBrush(Color.FromArgb(0xE0, 0x38, 0x3C, 0x42));
-                MapGpsRing.Fill = green;
+                MapGpsWedgeRotate.Angle = (_gpsLockMode == 2) ? _mapHeadingDeg : 0.0;
             }
         }
 
@@ -2527,12 +2522,37 @@ namespace HereNavigationSuite
             DriveLandLimitText.Text = ((int)_speedLimitKmh).ToString(CultureInfo.InvariantCulture);
             HudSpeedText.Text = speedStr + " km/h";
 
-            // 1:1 WP8.1 overspeed alert: ONLY the left Speed + Limit cell turns #B80F0A red; Distance & ETA stay pure #000000!
+            // 1:1 WP8.1 overspeed alert: ONLY the Speed + Limit cell turns exact sampled #9D030F red; Col 2 (#242424) & Col 3 (#1F1F1F) stay charcoal!
             bool overspeed = speed > (_speedLimitKmh + AppSettings.SpeedLimitToleranceKmh);
-            var speedCellBg = new SolidColorBrush(overspeed ? Color.FromArgb(0xFF, 0xB8, 0x0F, 0x0A) : Colors.Black);
+            bool hasRoute = (_activeRoute != null && _activeRoute.Success);
+            var speedCellBg = new SolidColorBrush(overspeed ? Color.FromArgb(0xFF, 0x9D, 0x03, 0x0F) : Colors.Black);
             if (DriveSpeedCell != null) DriveSpeedCell.Background = speedCellBg;
+            if (DriveDistCell != null) DriveDistCell.Background = new SolidColorBrush(hasRoute ? Color.FromArgb(0xFF, 0x24, 0x24, 0x24) : Colors.Black);
+            if (DriveEtaCell != null) DriveEtaCell.Background = new SolidColorBrush(hasRoute ? Color.FromArgb(0xFF, 0x1F, 0x1F, 0x1F) : Colors.Black);
             DriveTelemetryBar.Background = new SolidColorBrush(Colors.Black);
             DriveLandTelemetryPanel.Background = speedCellBg;
+
+            // 1:1 WP8.1 Free Drive (05_) vs Active Portrait Routing (04_):
+            // In Portrait Free Drive (no route), collapse top blue banner & white street bar and show bottom-left hollow battery;
+            // In Active Portrait Routing, show top blue banner & white street bar and hide battery icon (04_ has no battery icon).
+            bool isLandscape = Window.Current != null && Window.Current.Bounds.Width >= 500;
+            if (!isLandscape)
+            {
+                DrivePortraitHeader.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
+                DriveStreetBar.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else if (DriveLandManeuverRow != null && DriveLandManeuverBoxGrid != null)
+            {
+                // 1:1 WP8.1 Landscape Free Drive: collapse blue maneuver box when no route; zero wasted space!
+                DriveLandManeuverRow.Height = hasRoute ? new GridLength(35.5, GridUnitType.Star) : new GridLength(0);
+                DriveLandManeuverBoxGrid.Visibility = hasRoute ? Visibility.Visible : Visibility.Collapsed;
+                if (DriveLandEtaSubText != null) DriveLandEtaSubText.Text = hasRoute ? "arrival" : "Free Drive";
+                if (!hasRoute && DriveLandEtaText != null) DriveLandEtaText.Text = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
+            }
+            if (DriveBatteryBadge != null)
+            {
+                DriveBatteryBadge.Visibility = hasRoute ? Visibility.Collapsed : Visibility.Visible;
+            }
 
             if (_activeRoute != null && _activeRoute.Success)
             {
@@ -2564,7 +2584,7 @@ namespace HereNavigationSuite
                     string arrow = GetManeuverArrow(st.Action);
                     string stepDist = FormatDistance(st.DistanceMeters);
 
-                    // 1:1 WP8.1 Circular Roundabout Exit Number Glyph when RoundaboutExit > 0
+                    // 1:1 400%-Zoom-Verified WP8.1 Clockwise Roundabout Vector in BOTH Portrait & Landscape
                     bool isRoundabout = st.RoundaboutExit > 0;
                     if (DriveRoundaboutBadge != null && DriveRoundaboutExitText != null)
                     {
@@ -2572,9 +2592,22 @@ namespace HereNavigationSuite
                         DriveTurnArrowText.Visibility = isRoundabout ? Visibility.Collapsed : Visibility.Visible;
                         if (isRoundabout) DriveRoundaboutExitText.Text = st.RoundaboutExit.ToString(CultureInfo.InvariantCulture);
                     }
+                    if (DriveLandRoundaboutBadge != null && DriveLandRoundaboutExitText != null)
+                    {
+                        DriveLandRoundaboutBadge.Visibility = isRoundabout ? Visibility.Visible : Visibility.Collapsed;
+                        DriveLandArrowText.Visibility = isRoundabout ? Visibility.Collapsed : Visibility.Visible;
+                        if (isRoundabout) DriveLandRoundaboutExitText.Text = st.RoundaboutExit.ToString(CultureInfo.InvariantCulture);
+                    }
+                    if (isRoundabout)
+                    {
+                        // Dynamic exit rotation: 1st exit = -60deg (8 o'clock), 2nd = 0deg (NW), 3rd = +45deg (N), 4th+ = +115deg (NE/E)
+                        double rbAng = st.RoundaboutExit == 1 ? -60.0 : (st.RoundaboutExit == 2 ? 0.0 : (st.RoundaboutExit == 3 ? 45.0 : 115.0));
+                        if (DriveRoundaboutExitRotate != null) DriveRoundaboutExitRotate.Angle = rbAng;
+                        if (DriveLandRoundaboutExitRotate != null) DriveLandRoundaboutExitRotate.Angle = rbAng;
+                    }
 
                     DriveTurnArrowText.Text = arrow;
-                    DriveLandArrowText.Text = isRoundabout ? ("R" + st.RoundaboutExit) : arrow;
+                    DriveLandArrowText.Text = arrow;
                     DriveLandBoxArrowText.Text = isRoundabout ? ("R" + st.RoundaboutExit) : arrow;
                     HudArrowText.Text = isRoundabout ? ("R" + st.RoundaboutExit) : arrow;
 
@@ -2731,14 +2764,14 @@ namespace HereNavigationSuite
         // =========================================================================
         private void DriveMenuBtn_Click(object sender, RoutedEventArgs e)
         {
-            DriveOptionsDrawer.Visibility = DriveOptionsDrawer.Visibility == Visibility.Visible
-                ? Visibility.Collapsed
-                : Visibility.Visible;
+            CloseAllDriveOverlays();
+            DriveHubOverlay.Visibility = Visibility.Visible;
         }
 
         private void DriveTelemetryBar_Tapped(object sender, TappedRoutedEventArgs e)
         {
-            DriveOptionsDrawer.Visibility = Visibility.Visible;
+            CloseAllDriveOverlays();
+            DriveHubOverlay.Visibility = Visibility.Visible;
         }
 
         private void CloseDriveOptionsBtn_Click(object sender, RoutedEventArgs e)
@@ -2795,6 +2828,14 @@ namespace HereNavigationSuite
             DriveLandDistText.Text = "Ready";
             DriveLandBoxDistText.Text = "Ready";
             DriveLandBoxArrowText.Text = "\u2191";
+            if (_lastGpsFix != null)
+            {
+                AppSettings.HasParkedCar = true;
+                AppSettings.ParkedCarLat = _lastGpsFix.Lat;
+                AppSettings.ParkedCarLon = _lastGpsFix.Lon;
+                AppSettings.ParkedCarAddress = !string.IsNullOrWhiteSpace(_currentRoadName) ? _currentRoadName : string.Format(CultureInfo.InvariantCulture, "{0:F5}, {1:F5}", _lastGpsFix.Lat, _lastGpsFix.Lon);
+                DiagLog.Info("FINDMYCAR", "Auto-pinned parked car at " + AppSettings.ParkedCarAddress);
+            }
             DriveTurnStreetText.Text = "Navigation stopped";
             DriveLandStreetText.Text = "Navigation stopped";
             UpdateDriveHudAndTelemetry();
@@ -2811,6 +2852,22 @@ namespace HereNavigationSuite
         private void HudOverlay_Tapped(object sender, TappedRoutedEventArgs e)
         {
             HudOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void DriveMyCommuteTileBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            int mins = 33;
+            string dest = "Work";
+            if (_activeRoute != null && _activeRoute.Success)
+            {
+                mins = Math.Max(1, (int)Math.Round(_activeRoute.TotalDurationSeconds / 60.0));
+                if (_selectedPlace != null && !string.IsNullOrWhiteSpace(_selectedPlace.Title))
+                    dest = _selectedPlace.Title;
+            }
+            string updated = DateTime.Now.ToString("H:mm", CultureInfo.InvariantCulture);
+            LiveTileService.UpdateMyCommuteTile(mins, dest, updated, "Live traffic updated");
+            ShowToastAsync("My Commute Live Tile updated (" + mins + " min to " + dest + ").");
         }
 
         private void AvoidCheck_Changed(object sender, RoutedEventArgs e)
@@ -3215,11 +3272,254 @@ namespace HereNavigationSuite
             DiagLog.Info("SETTINGS", "Default transport mode changed to " + AppSettings.TravelMode);
         }
 
+        private void CloseAllDriveOverlays()
+        {
+            if (DriveHubOverlay != null) DriveHubOverlay.Visibility = Visibility.Collapsed;
+            if (DriveRouteSettingsOverlay != null) DriveRouteSettingsOverlay.Visibility = Visibility.Collapsed;
+            if (DriveFindMyCarOverlay != null) DriveFindMyCarOverlay.Visibility = Visibility.Collapsed;
+            if (DriveMyCommuteOverlay != null) DriveMyCommuteOverlay.Visibility = Visibility.Collapsed;
+            if (DriveSettingsOverlay != null) DriveSettingsOverlay.Visibility = Visibility.Collapsed;
+            if (DriveOptionsDrawer != null) DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+        }
+
+        private void CloseDriveHubOverlays_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+        }
+
+        private void DriveOpenQuickOptions_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            if (DriveOptionsDrawer != null) DriveOptionsDrawer.Visibility = Visibility.Visible;
+        }
+
+        private void DriveHubFavorites_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            NavToMap_Click(sender, e);
+            AppBarCollectionsBtn_Click(sender, e);
+        }
+
+        private void DriveHubSaveLoc_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            if (_lastGpsFix != null)
+            {
+                ShowToastAsync("Saved current GPS location (" + _lastGpsFix.Lat.ToString("F4", CultureInfo.InvariantCulture) + ", " + _lastGpsFix.Lon.ToString("F4", CultureInfo.InvariantCulture) + ")");
+            }
+            else
+            {
+                ShowToastAsync("Waiting for GPS lock to save location...");
+            }
+        }
+
+        private void SyncDriveRouteSettingsUi()
+        {
+            string opt = AppSettings.RouteOptimization;
+            if (RouteOptSummaryText != null)
+                RouteOptSummaryText.Text = opt == "shorter" ? "Shorter route" : (opt == "balanced" ? "Balanced route" : "Faster route");
+            if (OptFasterRadio != null) OptFasterRadio.IsChecked = (opt == "faster");
+            if (OptShorterRadio != null) OptShorterRadio.IsChecked = (opt == "shorter");
+            if (OptBalancedRadio != null) OptBalancedRadio.IsChecked = (opt == "balanced");
+
+            ApplyWp8ToggleVisual(RsHighwaysFill, RsHighwaysThumb, RsHighwaysState, !AppSettings.AvoidMotorways, "Yes", "No");
+            ApplyWp8ToggleVisual(RsTollsFill, RsTollsThumb, RsTollsState, !AppSettings.AvoidTolls, "Yes", "No");
+            ApplyWp8ToggleVisual(RsFerriesFill, RsFerriesThumb, RsFerriesState, !AppSettings.AvoidFerries, "Yes", "No");
+            ApplyWp8ToggleVisual(RsTunnelsFill, RsTunnelsThumb, RsTunnelsState, !AppSettings.AvoidTunnels, "Yes", "No");
+        }
+
+        private void ApplyWp8ToggleVisual(Rectangle fill, Border thumb, TextBlock stateTxt, bool isOn, string onText, string offText)
+        {
+            if (fill != null) fill.Visibility = isOn ? Visibility.Visible : Visibility.Collapsed;
+            if (thumb != null) thumb.HorizontalAlignment = isOn ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (stateTxt != null) stateTxt.Text = isOn ? onText : offText;
+        }
+
+        private void DriveOpenRouteSettings_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            SyncDriveRouteSettingsUi();
+            if (DriveRouteSettingsOverlay != null) DriveRouteSettingsOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void DriveRouteToggle_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string tag = btn != null ? (btn.Tag as string ?? "") : "";
+            if (tag == "motorways") AppSettings.AvoidMotorways = !AppSettings.AvoidMotorways;
+            else if (tag == "tolls") AppSettings.AvoidTolls = !AppSettings.AvoidTolls;
+            else if (tag == "ferries") AppSettings.AvoidFerries = !AppSettings.AvoidFerries;
+            else if (tag == "tunnels") AppSettings.AvoidTunnels = !AppSettings.AvoidTunnels;
+            SyncDriveRouteSettingsUi();
+            SyncPreviewAvoidButtons();
+        }
+
+        private void CycleRouteOptimization_Click(object sender, RoutedEventArgs e)
+        {
+            string cur = AppSettings.RouteOptimization;
+            AppSettings.RouteOptimization = cur == "faster" ? "shorter" : (cur == "shorter" ? "balanced" : "faster");
+            SyncDriveRouteSettingsUi();
+        }
+
+        private void RouteOptRadio_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady) return;
+            var rb = sender as RadioButton;
+            string tag = rb != null ? (rb.Tag as string ?? "faster") : "faster";
+            AppSettings.RouteOptimization = tag;
+            if (RouteOptSummaryText != null)
+                RouteOptSummaryText.Text = tag == "shorter" ? "Shorter route" : (tag == "balanced" ? "Balanced route" : "Faster route");
+        }
+
+        private void SyncFindMyCarUi()
+        {
+            if (AppSettings.HasParkedCar)
+            {
+                if (FmcAddressText != null) FmcAddressText.Text = AppSettings.ParkedCarAddress;
+                if (FmcCoordsText != null) FmcCoordsText.Text = string.Format(CultureInfo.InvariantCulture, "Parked: {0:F5}, {1:F5}", AppSettings.ParkedCarLat, AppSettings.ParkedCarLon);
+                if (FmcDistanceText != null)
+                {
+                    if (_lastGpsFix != null)
+                    {
+                        double d = HaversineMeters(_lastGpsFix.Lat, _lastGpsFix.Lon, AppSettings.ParkedCarLat, AppSettings.ParkedCarLon);
+                        FmcDistanceText.Text = FormatDistance(d);
+                    }
+                    else
+                    {
+                        FmcDistanceText.Text = "Saved";
+                    }
+                }
+            }
+            else
+            {
+                if (FmcDistanceText != null) FmcDistanceText.Text = "-- m";
+                if (FmcCoordsText != null) FmcCoordsText.Text = "No parked car saved yet";
+                if (FmcAddressText != null) FmcAddressText.Text = "Tap 'park here' or stop navigation to auto-save.";
+            }
+            if (FmcNoteBox != null) FmcNoteBox.Text = AppSettings.ParkedCarNote;
+        }
+
+        private void DriveOpenFindMyCar_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            SyncFindMyCarUi();
+            if (DriveFindMyCarOverlay != null) DriveFindMyCarOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void FmcParkHereBtn_Click(object sender, RoutedEventArgs e)
+        {
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            AppSettings.HasParkedCar = true;
+            AppSettings.ParkedCarLat = lat;
+            AppSettings.ParkedCarLon = lon;
+            AppSettings.ParkedCarAddress = !string.IsNullOrWhiteSpace(_currentRoadName) ? _currentRoadName : string.Format(CultureInfo.InvariantCulture, "{0:F5}, {1:F5}", lat, lon);
+            SyncFindMyCarUi();
+            ShowToastAsync("Parked car location saved!");
+        }
+
+        private void FmcSaveNoteBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (FmcNoteBox != null) AppSettings.ParkedCarNote = FmcNoteBox.Text ?? "";
+            ShowToastAsync("Parking note saved.");
+        }
+
+        private async void FmcWalkThereBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (!AppSettings.HasParkedCar)
+            {
+                ShowToastAsync("Tap 'park here' first to save your car's spot.");
+                return;
+            }
+            CloseAllDriveOverlays();
+            AppSettings.TravelMode = "walk";
+            _selectedPlace = new PlaceResult
+            {
+                Title = "Parked Car",
+                Address = AppSettings.ParkedCarAddress,
+                Lat = AppSettings.ParkedCarLat,
+                Lon = AppSettings.ParkedCarLon
+            };
+            NavToMap_Click(sender, e);
+            await CalculateAndPreviewRoutesAsync(false);
+        }
+
+        private void DriveOpenMyCommute_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            if (CommuteHomeBox != null) CommuteHomeBox.Text = AppSettings.CommuteHomeAddress;
+            if (CommuteWorkBox != null) CommuteWorkBox.Text = AppSettings.CommuteWorkAddress;
+            if (CommuteSubText != null) CommuteSubText.Text = "to " + AppSettings.CommuteWorkAddress + "  •  updated at " + DateTime.Now.ToString("H:mm", CultureInfo.InvariantCulture);
+            if (DriveMyCommuteOverlay != null) DriveMyCommuteOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void CommuteStartBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (CommuteHomeBox != null) AppSettings.CommuteHomeAddress = CommuteHomeBox.Text ?? "Home";
+            if (CommuteWorkBox != null) AppSettings.CommuteWorkAddress = CommuteWorkBox.Text ?? "Work";
+            CloseAllDriveOverlays();
+            if (SearchInputBox != null) SearchInputBox.Text = AppSettings.CommuteWorkAddress;
+            DriveOpenSearch_Click(sender, e);
+        }
+
+        private void CommuteSavePinBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (CommuteHomeBox != null) AppSettings.CommuteHomeAddress = CommuteHomeBox.Text ?? "Home";
+            if (CommuteWorkBox != null) AppSettings.CommuteWorkAddress = CommuteWorkBox.Text ?? "Work";
+            string dest = string.IsNullOrWhiteSpace(AppSettings.CommuteWorkAddress) ? "Work" : AppSettings.CommuteWorkAddress;
+            LiveTileService.UpdateMyCommuteTile(33, dest, DateTime.Now.ToString("H:mm", CultureInfo.InvariantCulture), "Live traffic");
+            ShowToastAsync("My Commute Live Tile pinned (" + dest + ").");
+            CloseAllDriveOverlays();
+        }
+
+        private void SyncDriveSettingsUi()
+        {
+            string cm = AppSettings.DriveMapColorMode;
+            if (DriveColorsValText != null)
+                DriveColorsValText.Text = cm == "day" ? "Day" : (cm == "night" ? "Night" : (cm == "moto_night" ? "Motorcycle Night" : "Auto (Day / Night / Moto Night)"));
+            ApplyWp8ToggleVisual(DsSpeedAlertFill, DsSpeedAlertThumb, DriveSpeedAlertValText, AppSettings.SpeedLimitAlertEnabled,
+                "On  (+" + AppSettings.SpeedLimitToleranceKmh + " km/h tolerance)", "Off");
+            ApplyWp8ToggleVisual(DsLandmarksFill, DsLandmarksThumb, DriveLandmarksValText, AppSettings.Show3DLandmarks, "Show on 3D map", "Hidden");
+        }
+
+        private void DriveOpenSettings_Click(object sender, RoutedEventArgs e)
+        {
+            CloseAllDriveOverlays();
+            SyncDriveSettingsUi();
+            if (DriveSettingsOverlay != null) DriveSettingsOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void CycleDriveMapColors_Click(object sender, RoutedEventArgs e)
+        {
+            string cm = AppSettings.DriveMapColorMode;
+            AppSettings.DriveMapColorMode = cm == "auto" ? "day" : (cm == "day" ? "night" : (cm == "night" ? "moto_night" : "auto"));
+            SyncDriveSettingsUi();
+        }
+
+        private void ToggleSpeedAlert_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.SpeedLimitAlertEnabled = !AppSettings.SpeedLimitAlertEnabled;
+            SyncDriveSettingsUi();
+        }
+
+        private void CycleSpeedTolerance_Click(object sender, RoutedEventArgs e)
+        {
+            int t = AppSettings.SpeedLimitToleranceKmh;
+            AppSettings.SpeedLimitToleranceKmh = t == 5 ? 10 : (t == 10 ? 15 : 5);
+            SyncDriveSettingsUi();
+        }
+
+        private void Toggle3DLandmarks_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.Show3DLandmarks = !AppSettings.Show3DLandmarks;
+            SyncDriveSettingsUi();
+        }
+
         private void AboutWhatsNewBtn_Click(object sender, RoutedEventArgs e)
         {
             if (AboutDetailText != null)
             {
-                AboutDetailText.Text = "v0.0.9: Strict 1:1 WP8.1 HERE Maps UI across all 7 screens (extracted original bitmaps, 11% live map peek drawers, Place Details Pivot, WP8 settings & about) + native Motorcycle commuting mode (HERE Routing v8 scooter profile + 2-wheeler ETA).";
+                AboutDetailText.Text = "v0.0.11: Complete 1:1 WP8.1 HERE Drive+ Dual-Orientation Suite — HERE Maps teardrop-over-diamond AppBar icon, 2-state dynamic Static/Compass My Location green button, HERE Drive+ Metro Hub (2x4 Portrait / 4x2 Landscape), Route Settings & Optimization (#5A7FA3 WP8 toggles + Landscape split), Find My Car (auto-pin + Walk there + notes), full My Commute screen, HERE Drive+ Settings, Landscape Free Drive sidebar collapse, and dynamic 1st-4th exit roundabouts.";
             }
         }
 

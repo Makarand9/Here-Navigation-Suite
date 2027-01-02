@@ -173,6 +173,44 @@ namespace HereNavigationSuite.Core
             set { Local.Values["CollectionsJson"] = value ?? "[]"; }
         }
 
+        public static string RouteOptimization
+        {
+            get { return GetString("RouteOptimization", "faster"); }
+            set { Local.Values["RouteOptimization"] = value ?? "faster"; }
+        }
+
+        public static string DriveMapColorMode
+        {
+            get { return GetString("DriveMapColorMode", "auto"); }
+            set { Local.Values["DriveMapColorMode"] = value ?? "auto"; }
+        }
+
+        public static bool SpeedLimitAlertEnabled
+        {
+            get { return GetBool("SpeedLimitAlertEnabled", true); }
+            set { Local.Values["SpeedLimitAlertEnabled"] = value; }
+        }
+
+        public static bool Show3DLandmarks
+        {
+            get { return GetBool("Show3DLandmarks", true); }
+            set { Local.Values["Show3DLandmarks"] = value; }
+        }
+
+        public static bool HasParkedCar
+        {
+            get { return GetBool("HasParkedCar", false); }
+            set { Local.Values["HasParkedCar"] = value; }
+        }
+
+        public static double ParkedCarLat { get { return GetDouble("ParkedCarLat", 0.0); } set { Local.Values["ParkedCarLat"] = value; } }
+        public static double ParkedCarLon { get { return GetDouble("ParkedCarLon", 0.0); } set { Local.Values["ParkedCarLon"] = value; } }
+        public static string ParkedCarAddress { get { return GetString("ParkedCarAddress", "Not parked yet"); } set { Local.Values["ParkedCarAddress"] = value ?? ""; } }
+        public static string ParkedCarNote { get { return GetString("ParkedCarNote", ""); } set { Local.Values["ParkedCarNote"] = value ?? ""; } }
+
+        public static string CommuteHomeAddress { get { return GetString("CommuteHomeAddress", "Home"); } set { Local.Values["CommuteHomeAddress"] = value ?? "Home"; } }
+        public static string CommuteWorkAddress { get { return GetString("CommuteWorkAddress", "Work"); } set { Local.Values["CommuteWorkAddress"] = value ?? "Work"; } }
+
         public static void EnsureCurrentMonthQuota()
         {
             string monthKey = DateTime.UtcNow.ToString("yyyy-MM");

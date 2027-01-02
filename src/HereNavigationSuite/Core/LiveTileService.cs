@@ -101,6 +101,54 @@ namespace HereNavigationSuite.Core
             }
         }
 
+        /// <summary>
+        /// Updates the Start Tile with the 1:1 WP8.1 My Commute wide live tile layout
+        /// (commute minutes, destination label, updated timestamp, and traffic severity summary).
+        /// </summary>
+        public static void UpdateMyCommuteTile(int minutes, string destinationLabel, string updatedTime, string trafficSummary)
+        {
+            try
+            {
+                string safeMin = EscapeXml(minutes + " min");
+                string safeDest = EscapeXml("to " + (string.IsNullOrWhiteSpace(destinationLabel) ? "Work" : destinationLabel));
+                string safeUpd = EscapeXml("updated at " + (string.IsNullOrWhiteSpace(updatedTime) ? DateTime.Now.ToString("H:mm") : updatedTime));
+                string safeTraffic = EscapeXml(string.IsNullOrWhiteSpace(trafficSummary) ? "Light traffic" : trafficSummary);
+
+                string commuteXml =
+                    "<tile>" +
+                    "<visual branding=\"name\" displayName=\"My Commute\">" +
+                    "<binding template=\"TileMedium\">" +
+                    "<text hint-style=\"title\">" + safeMin + "</text>" +
+                    "<text hint-style=\"caption\">" + safeDest + "</text>" +
+                    "<text hint-style=\"captionSubtle\">" + safeUpd + "</text>" +
+                    "</binding>" +
+                    "<binding template=\"TileWide\">" +
+                    "<text hint-style=\"header\">" + safeMin + "</text>" +
+                    "<text hint-style=\"body\">" + safeDest + "</text>" +
+                    "<text hint-style=\"captionSubtle\">" + safeUpd + " • " + safeTraffic + "</text>" +
+                    "</binding>" +
+                    "<binding template=\"TileLarge\">" +
+                    "<text hint-style=\"header\">" + safeMin + "</text>" +
+                    "<text hint-style=\"subtitle\">" + safeDest + "</text>" +
+                    "<text hint-style=\"bodySubtle\">" + safeUpd + "</text>" +
+                    "<text hint-style=\"captionSubtle\">" + safeTraffic + "</text>" +
+                    "</binding>" +
+                    "</visual>" +
+                    "</tile>";
+
+                var updater = TileUpdateManager.CreateTileUpdaterForApplication();
+                updater.Clear();
+                var doc = new XmlDocument();
+                doc.LoadXml(commuteXml);
+                updater.Update(new TileNotification(doc) { Tag = "my_commute" });
+                DiagLog.Info("TILE", "Updated My Commute wide live tile -> " + safeMin + " " + safeDest);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("TILE", "My Commute tile update skipped: " + ex.Message);
+            }
+        }
+
         private static string EscapeXml(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
