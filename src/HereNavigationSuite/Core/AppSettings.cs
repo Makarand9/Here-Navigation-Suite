@@ -207,6 +207,10 @@ namespace HereNavigationSuite.Core
         public static double ParkedCarLon { get { return GetDouble("ParkedCarLon", 0.0); } set { Local.Values["ParkedCarLon"] = value; } }
         public static string ParkedCarAddress { get { return GetString("ParkedCarAddress", "Not parked yet"); } set { Local.Values["ParkedCarAddress"] = value ?? ""; } }
         public static string ParkedCarNote { get { return GetString("ParkedCarNote", ""); } set { Local.Values["ParkedCarNote"] = value ?? ""; } }
+        public static string ParkedCarTimestamp { get { return GetString("ParkedCarTimestamp", ""); } set { Local.Values["ParkedCarTimestamp"] = value ?? ""; } }
+        public static bool AutoVirtualGpsTelemetry { get { return GetBool("AutoVirtualGpsTelemetry", true); } set { Local.Values["AutoVirtualGpsTelemetry"] = value; } }
+        public static bool AutoParkOnBtDisconnect { get { return GetBool("AutoParkOnBtDisconnect", true); } set { Local.Values["AutoParkOnBtDisconnect"] = value; } }
+        public static string AutoLastObdDeviceName { get { return GetString("AutoLastObdDeviceName", ""); } set { Local.Values["AutoLastObdDeviceName"] = value ?? ""; } }
 
         public static string CommuteHomeAddress { get { return GetString("CommuteHomeAddress", "Home"); } set { Local.Values["CommuteHomeAddress"] = value ?? "Home"; } }
         public static string CommuteWorkAddress { get { return GetString("CommuteWorkAddress", "Work"); } set { Local.Values["CommuteWorkAddress"] = value ?? "Work"; } }

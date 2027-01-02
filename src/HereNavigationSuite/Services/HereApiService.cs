@@ -417,6 +417,14 @@ namespace HereNavigationSuite.Services
                 photonTerms = new string[] { "hospital", "clinic" };
                 nominatimAmenity = "[hospital]";
             }
+            else if (cat == "parking" || cat == "park")
+            {
+                tomTomQuery = "parking";
+                hereCategoryId = "800-8500-0000";
+                defaultLabel = "Parking";
+                photonTerms = new string[] { "parking", "car park", "garage" };
+                nominatimAmenity = "[parking]";
+            }
             else
             {
                 tomTomQuery = "restaurant";
@@ -453,6 +461,8 @@ namespace HereNavigationSuite.Services
                     ovFilter = "nwr[\"amenity\"~\"atm|bank\"](around:{0},{1:F5},{2:F5});";
                 else if (cat == "hospital" || cat == "clinic")
                     ovFilter = "nwr[\"amenity\"~\"hospital|clinic|pharmacy|doctors\"](around:{0},{1:F5},{2:F5});";
+                else if (cat == "parking" || cat == "park")
+                    ovFilter = "nwr[\"amenity\"~\"parking|parking_space|parking_entrance\"](around:{0},{1:F5},{2:F5});";
                 else
                     ovFilter = "nwr[\"amenity\"~\"restaurant|fast_food|cafe|food_court|ice_cream\"](around:{0},{1:F5},{2:F5});nwr[\"tourism\"~\"hotel|guest_house|motel\"](around:{0},{1:F5},{2:F5});nwr[\"shop\"~\"bakery|confectionery|tea|coffee\"](around:{0},{1:F5},{2:F5});";
 
@@ -540,9 +550,13 @@ namespace HereNavigationSuite.Services
                             ? string.Format(CultureInfo.InvariantCulture,
                                 "https://api.tomtom.com/search/2/categorySearch/restaurant.json?lat={0:F5}&lon={1:F5}&radius=15000&limit=18&categorySet=7315,7314&key={2}",
                                 queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()))
+                            : ((cat == "parking" || cat == "park")
+                                ? string.Format(CultureInfo.InvariantCulture,
+                                    "https://api.tomtom.com/search/2/categorySearch/parking.json?lat={0:F5}&lon={1:F5}&radius=15000&limit=15&categorySet=7369&key={2}",
+                                    queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()))
                             : string.Format(CultureInfo.InvariantCulture,
                                 "https://api.tomtom.com/search/2/search/{0}.json?lat={1:F5}&lon={2:F5}&radius=15000&limit=15&key={3}",
-                                Uri.EscapeDataString(tomTomQuery), queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim())));
+                                Uri.EscapeDataString(tomTomQuery), queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()))));
 
                     string json = await Http.GetStringAsync(ttUrl);
                     JsonObject root;

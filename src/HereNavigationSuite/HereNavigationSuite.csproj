@@ -61,6 +61,7 @@
     <Compile Include="Services\BluetoothBridgeService.cs" />
     <Compile Include="Services\GpsEngine.cs" />
     <Compile Include="Services\VoiceTtsService.cs" />
+    <Compile Include="Services\Obd2Elm327Service.cs" />
   </ItemGroup>
   <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">

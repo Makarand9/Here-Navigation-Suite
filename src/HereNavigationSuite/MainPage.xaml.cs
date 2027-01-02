@@ -9,6 +9,7 @@ using Windows.Devices.Enumeration;
 using Windows.Media.Capture;
 using Windows.Media.MediaProperties;
 using Windows.Graphics.Imaging;
+using Windows.Graphics.Display;
 using Windows.Storage;
 using Windows.Storage.Streams;
 using System.Runtime.InteropServices.WindowsRuntime;
@@ -273,6 +274,7 @@ namespace HereNavigationSuite
             if (AboutViewRoot != null) AboutViewRoot.Visibility = view == "about" ? Visibility.Visible : Visibility.Collapsed;
             if (TransitViewRoot != null) TransitViewRoot.Visibility = view == "transit" ? Visibility.Visible : Visibility.Collapsed;
             if (ExploreViewRoot != null) ExploreViewRoot.Visibility = view == "explore" ? Visibility.Visible : Visibility.Collapsed;
+            if (AutoViewRoot != null) AutoViewRoot.Visibility = view == "auto" ? Visibility.Visible : Visibility.Collapsed;
 
             if (view == "map")
             {
@@ -318,7 +320,7 @@ namespace HereNavigationSuite
             await OpenHereTransitHubAsync();
         }
 
-        private static readonly string[] _suiteViewOrder = new string[] { "map", "drive", "transit", "explore", "offline", "settings", "about" };
+        private static readonly string[] _suiteViewOrder = new string[] { "map", "drive", "transit", "explore", "auto", "offline", "settings", "about" };
         private async void NavToExplore_Click(object sender, RoutedEventArgs e) { await NavigateToSuiteViewAsync("explore"); }
 
         private async Task NavigateToSuiteViewAsync(string targetView)
@@ -349,6 +351,10 @@ namespace HereNavigationSuite
             else if (targetView == "explore")
             {
                 RefreshExploreGreeting();
+            }
+            else if (targetView == "auto")
+            {
+                RefreshAutoViewState();
             }
             else if (targetView == "about")
             {
@@ -4804,10 +4810,75 @@ namespace HereNavigationSuite
             RenderLiveSightArOverlay();
         }
 
+        private static readonly Guid PreviewRotationKey = new Guid("C380465D-2271-428C-9B83-ECEA3B4A85C1");
+        private bool _camOrientationEventWired = false;
+
+        private void EnsureCameraOrientationListener()
+        {
+            if (_camOrientationEventWired) return;
+            _camOrientationEventWired = true;
+            try
+            {
+                DisplayInformation.GetForCurrentView().OrientationChanged += async (s, e) =>
+                {
+                    if (_liveSightCapture != null) await ApplyCameraPreviewRotationAsync(_liveSightCapture, "LIVESIGHT");
+                    if (_placeTagCapture != null) await ApplyCameraPreviewRotationAsync(_placeTagCapture, "PLACETAG");
+                    if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible) RenderLiveSightArOverlay();
+                };
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("CAMERA", "OrientationChanged hook failed: " + ex.Message);
+            }
+        }
+
+        private async Task ApplyCameraPreviewRotationAsync(MediaCapture capture, string logTag)
+        {
+            if (capture == null) return;
+            try
+            {
+                DisplayOrientations orient = DisplayInformation.GetForCurrentView().CurrentOrientation;
+                int rotDeg = 90;
+                VideoRotation vidRot = VideoRotation.Clockwise90Degrees;
+                if (orient == DisplayOrientations.Landscape)
+                {
+                    rotDeg = 0;
+                    vidRot = VideoRotation.None;
+                }
+                else if (orient == DisplayOrientations.PortraitFlipped)
+                {
+                    rotDeg = 270;
+                    vidRot = VideoRotation.Clockwise270Degrees;
+                }
+                else if (orient == DisplayOrientations.LandscapeFlipped)
+                {
+                    rotDeg = 180;
+                    vidRot = VideoRotation.Clockwise180Degrees;
+                }
+
+                capture.SetPreviewRotation(vidRot);
+                var props = capture.VideoDeviceController.GetMediaStreamProperties(MediaStreamType.VideoPreview);
+                if (props != null)
+                {
+                    if (props.Properties.ContainsKey(PreviewRotationKey))
+                        props.Properties[PreviewRotationKey] = rotDeg;
+                    else
+                        props.Properties.Add(PreviewRotationKey, rotDeg);
+                    await capture.SetEncodingPropertiesAsync(MediaStreamType.VideoPreview, props, null);
+                }
+                DiagLog.Info(logTag, "Applied rear camera preview rotation=" + rotDeg + " deg for " + orient);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn(logTag, "ApplyCameraPreviewRotationAsync: " + ex.Message);
+            }
+        }
+
         private async Task StartLiveSightCameraAsync()
         {
             try
             {
+                EnsureCameraOrientationListener();
                 await StopLiveSightCameraAsync();
                 var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
                 DeviceInformation backCam = null;
@@ -4827,14 +4898,51 @@ namespace HereNavigationSuite
                 {
                     LiveSightPreview.Source = _liveSightCapture;
                     await _liveSightCapture.StartPreviewAsync();
+                    await ApplyCameraPreviewRotationAsync(_liveSightCapture, "LIVESIGHT");
                 }
-                DiagLog.Info("LIVESIGHT", "Camera preview started (backCam=" + (backCam != null) + ")");
+                SyncLiveSightOfflineSettingsUi();
+                DiagLog.Info("LIVESIGHT", "Camera preview started & oriented (backCam=" + (backCam != null) + ")");
             }
             catch (Exception ex)
             {
                 DiagLog.Warn("LIVESIGHT", "Camera preview unavailable, using Compass Radar AR fallback: " + ex.Message);
                 if (LiveSightStatusText != null) LiveSightStatusText.Text = "Compass AR mode (camera busy/denied)";
             }
+        }
+
+        private void SyncLiveSightOfflineSettingsUi()
+        {
+            if (LiveSightLangText != null)
+            {
+                string lang = AppSettings.PreferredLanguage == "hi" ? "हिंदी (Hindi)" : (AppSettings.PreferredLanguage == "mr" ? "मराठी (Marathi)" : "English");
+                LiveSightLangText.Text = "Map Language: " + lang;
+            }
+            bool autoUpd = AppSettings.SyncFavouritesAuto;
+            if (LsAutoUpdTrackFill != null) LsAutoUpdTrackFill.Visibility = autoUpd ? Visibility.Visible : Visibility.Collapsed;
+            if (LsAutoUpdThumb != null) LsAutoUpdThumb.HorizontalAlignment = autoUpd ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        }
+
+        private void LiveSightLanguage_Click(object sender, RoutedEventArgs e)
+        {
+            string cur = AppSettings.PreferredLanguage;
+            AppSettings.PreferredLanguage = cur == "en" ? "hi" : (cur == "hi" ? "mr" : "en");
+            SyncLiveSightOfflineSettingsUi();
+            DiagLog.Info("LIVESIGHT", "Map language switched to " + AppSettings.PreferredLanguage);
+            ShowToastAsync(LiveSightLangText != null ? LiveSightLangText.Text : "Language updated");
+        }
+
+        private void LiveSightAutoUpdates_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.SyncFavouritesAuto = !AppSettings.SyncFavouritesAuto;
+            SyncLiveSightOfflineSettingsUi();
+            DiagLog.Info("LIVESIGHT", "Automatic updates toggled -> " + AppSettings.SyncFavouritesAuto);
+        }
+
+        private void LiveSightCamera_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
+        {
+            if (e == null || _liveSightPaused) return;
+            _liveCompassHeadingDeg = (_liveCompassHeadingDeg - (e.Delta.Translation.X * 0.45) + 360.0) % 360.0;
+            RenderLiveSightArOverlay();
         }
 
         private async Task StopLiveSightCameraAsync()
@@ -4871,40 +4979,96 @@ namespace HereNavigationSuite
             RenderLiveSightArOverlay();
         }
 
+        private void AddUniqueLiveSightPoi(PlaceResult item, double lat, double lon)
+        {
+            if (item == null || string.IsNullOrWhiteSpace(item.Title)) return;
+            double dKm = HereApiService.HaversineKm(lat, lon, item.Lat, item.Lon);
+            if (dKm > 25.0) return;
+            foreach (var existing in _liveSightPois)
+            {
+                if (string.Equals(existing.Title, item.Title, StringComparison.OrdinalIgnoreCase) &&
+                    HereApiService.HaversineKm(existing.Lat, existing.Lon, item.Lat, item.Lon) < 0.08)
+                {
+                    return;
+                }
+            }
+            _liveSightPois.Add(item);
+        }
+
         private async Task LoadLiveSightPoisAsync(string filter)
         {
             double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
             double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
             _liveSightPois.Clear();
 
-            try
+            if (filter == "food" || filter == "all")
             {
-                if (filter == "transit" || filter == "all")
-                {
-                    var stops = await HereApiService.GetNearbyTransitStopsAsync(lat, lon);
-                    foreach (var st in stops)
-                    {
-                        _liveSightPois.Add(new PlaceResult { Title = st.Name, Address = st.Lines, Lat = st.Lat, Lon = st.Lon, Category = "Transit" });
-                    }
-                }
-                if (filter == "food" || filter == "all")
+                try
                 {
                     var foods = await HereApiService.SearchAlongRouteAsync("food", lat, lon, null);
-                    foreach (var f in foods) _liveSightPois.Add(f);
+                    if (foods != null) foreach (var f in foods) AddUniqueLiveSightPoi(f, lat, lon);
                 }
-                if (filter == "fuel")
+                catch (Exception ex) { DiagLog.Warn("LIVESIGHT", "Food category load: " + ex.Message); }
+
+                try
+                {
+                    var extraFood = await HereApiService.SearchPlacesAsync("hotel restaurant dhaba cafe", lat, lon);
+                    if (extraFood != null)
+                    {
+                        foreach (var f in extraFood)
+                        {
+                            if (string.IsNullOrWhiteSpace(f.Category)) f.Category = "Food";
+                            AddUniqueLiveSightPoi(f, lat, lon);
+                        }
+                    }
+                }
+                catch (Exception ex) { DiagLog.Warn("LIVESIGHT", "Food extra merge: " + ex.Message); }
+            }
+
+            if (filter == "fuel" || filter == "all")
+            {
+                try
                 {
                     var fuels = await HereApiService.SearchAlongRouteAsync("fuel", lat, lon, null);
-                    foreach (var f in fuels) _liveSightPois.Add(f);
+                    if (fuels != null) foreach (var f in fuels) AddUniqueLiveSightPoi(f, lat, lon);
                 }
-                if (LiveSightStatusText != null)
-                {
-                    LiveSightStatusText.Text = _liveSightPois.Count + " places in AR (" + Math.Round(_liveCompassHeadingDeg) + " deg • " + HereApiService.LastPoiProviderUsed + ")";
-                }
+                catch (Exception ex) { DiagLog.Warn("LIVESIGHT", "Fuel category load: " + ex.Message); }
             }
-            catch (Exception ex)
+
+            if (filter == "transit" || filter == "all")
             {
-                DiagLog.Warn("LIVESIGHT", "POI load failed: " + ex.Message);
+                try
+                {
+                    var stops = await HereApiService.GetNearbyTransitStopsAsync(lat, lon);
+                    if (stops != null)
+                    {
+                        foreach (var st in stops)
+                        {
+                            AddUniqueLiveSightPoi(new PlaceResult { Title = st.Name, Address = st.Lines, Lat = st.Lat, Lon = st.Lon, Category = "Transit" }, lat, lon);
+                        }
+                    }
+                }
+                catch (Exception ex) { DiagLog.Warn("LIVESIGHT", "Transit category load: " + ex.Message); }
+            }
+
+            if (filter == "atm" || filter == "all")
+            {
+                try
+                {
+                    var atms = await HereApiService.SearchAlongRouteAsync("atm", lat, lon, null);
+                    if (atms != null) foreach (var a in atms) AddUniqueLiveSightPoi(a, lat, lon);
+                }
+                catch (Exception ex) { DiagLog.Warn("LIVESIGHT", "ATM category load: " + ex.Message); }
+            }
+
+            _liveSightPois.Sort((a, b) =>
+                HereApiService.HaversineKm(lat, lon, a.Lat, a.Lon)
+                    .CompareTo(HereApiService.HaversineKm(lat, lon, b.Lat, b.Lon)));
+
+            DiagLog.Info("LIVESIGHT", "Loaded " + _liveSightPois.Count + " places for filter=" + filter);
+            if (LiveSightStatusText != null)
+            {
+                LiveSightStatusText.Text = _liveSightPois.Count + " places • Heading " + Math.Round(_liveCompassHeadingDeg) + "°";
             }
         }
 
@@ -4919,7 +5083,7 @@ namespace HereNavigationSuite
         }
 
         private bool _liveSightPaused = false;
-        private double _liveSightMaxRangeM = 3000.0;
+        private double _liveSightMaxRangeM = 15000.0;
         private MediaCapture _placeTagCapture;
         private int _placeTagStyleIdx = 0;
 
@@ -4928,8 +5092,8 @@ namespace HereNavigationSuite
             if (_liveSightPaused) return;
             if (LiveSightArCanvas == null || LiveSightOverlay == null) return;
             LiveSightArCanvas.Children.Clear();
-            double w = LiveSightOverlay.ActualWidth > 60 ? LiveSightOverlay.ActualWidth : 360;
-            double h = LiveSightOverlay.ActualHeight > 60 ? LiveSightOverlay.ActualHeight : 640;
+            double w = (LiveSightCameraHost != null && LiveSightCameraHost.ActualWidth > 60) ? LiveSightCameraHost.ActualWidth : 360;
+            double h = (LiveSightCameraHost != null && LiveSightCameraHost.ActualHeight > 60) ? LiveSightCameraHost.ActualHeight : 250;
             double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
             double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
 
@@ -4941,44 +5105,48 @@ namespace HereNavigationSuite
 
             if (LiveSightStatusText != null)
             {
-                LiveSightStatusText.Text = _liveSightPois.Count + " places • Heading " + ((int)Math.Round(_liveCompassHeadingDeg)) + "°";
+                LiveSightStatusText.Text = _liveSightPois.Count + " places • Heading " + ((int)Math.Round(_liveCompassHeadingDeg)) + "° (drag to pan)";
             }
 
             int lane = 0;
+            double maxTop = Math.Max(48.0, h - 42.0);
+            int maxLanes = Math.Max(2, Math.Min(5, (int)((maxTop - 16.0) / 38.0)));
+
             foreach (var p in _liveSightPois)
             {
                 double distKm = HereApiService.HaversineKm(lat, lon, p.Lat, p.Lon);
+                if (distKm * 1000.0 > _liveSightMaxRangeM) continue;
                 double brg = ComputeBearingDeg(lat, lon, p.Lat, p.Lon);
                 double diff = ((brg - _liveCompassHeadingDeg + 540.0) % 360.0) - 180.0;
 
                 // Mini-radar dot
                 if (LiveSightRadarCanvas != null)
                 {
-                    double rr = Math.Min(26.0, Math.Max(6.0, distKm * 6.0));
+                    double rr = Math.Min(24.0, Math.Max(5.0, (distKm / Math.Max(1.0, _liveSightMaxRangeM / 1000.0)) * 24.0));
                     double rad = (diff - 90.0) * Math.PI / 180.0;
-                    var rdot = new Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromArgb(255, 255, 215, 0)) };
+                    var rdot = new Ellipse { Width = 4, Height = 4, Fill = new SolidColorBrush(Color.FromArgb(255, 73, 209, 197)) };
                     Canvas.SetLeft(rdot, 30 + rr * Math.Cos(rad));
                     Canvas.SetTop(rdot, 30 + rr * Math.Sin(rad));
                     LiveSightRadarCanvas.Children.Add(rdot);
                 }
 
-                // Project within +-42 deg camera FOV
-                if (Math.Abs(diff) <= 42.0 && lane < 8)
+                // Project within +-55 deg camera FOV, strictly clamped inside LiveSightCameraHost (1:1 Phone 4 compact pills)
+                if (Math.Abs(diff) <= 55.0 && lane < maxLanes)
                 {
-                    double px = (w / 2.0) + (diff / 42.0) * (w * 0.44) - 82;
-                    px = Math.Max(10, Math.Min(w - 174, px));
-                    double py = 110 + (lane % 4) * 74;
+                    double px = (w / 2.0) + (diff / 55.0) * (w * 0.42) - 84;
+                    px = Math.Max(8, Math.Min(w - 178, px));
+                    double py = 18 + lane * 38;
+                    if (py > maxTop) py = maxTop;
                     lane++;
 
-                    Color accent = p.Category == "Transit" ? Color.FromArgb(255, 47, 165, 213) : Color.FromArgb(255, 242, 133, 0);
                     var card = new Border
                     {
-                        Width = 168,
-                        CornerRadius = new CornerRadius(12),
-                        Background = new SolidColorBrush(Color.FromArgb(224, 28, 30, 34)),
+                        MaxWidth = 190,
+                        CornerRadius = new CornerRadius(14),
+                        Background = new SolidColorBrush(Color.FromArgb(215, 22, 24, 28)),
                         BorderBrush = new SolidColorBrush(Color.FromArgb(255, 73, 209, 197)),
-                        BorderThickness = new Thickness(1.5),
-                        Padding = new Thickness(9, 5, 9, 5)
+                        BorderThickness = new Thickness(1),
+                        Padding = new Thickness(6, 4, 10, 4)
                     };
                     var btn = new Button
                     {
@@ -4988,10 +5156,29 @@ namespace HereNavigationSuite
                         BorderThickness = new Thickness(0),
                         Padding = new Thickness(0)
                     };
-                    var sp = new StackPanel();
-                    sp.Children.Add(new TextBlock { Text = p.Title, FontSize = 13, FontWeight = Windows.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White), TextTrimming = TextTrimming.CharacterEllipsis });
-                    sp.Children.Add(new TextBlock { Text = HereApiService.FormatDistBadge(distKm) + " • " + (p.Category ?? "Place"), FontSize = 11, Foreground = new SolidColorBrush(accent) });
-                    btn.Content = sp;
+                    var row = new StackPanel { Orientation = Orientation.Horizontal };
+                    var pinCircle = new Border
+                    {
+                        Width = 18,
+                        Height = 18,
+                        CornerRadius = new CornerRadius(9),
+                        Background = new SolidColorBrush(Color.FromArgb(255, 73, 209, 197)),
+                        Margin = new Thickness(0, 0, 6, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    pinCircle.Child = new Ellipse { Width = 6, Height = 6, Fill = new SolidColorBrush(Color.FromArgb(255, 16, 24, 28)) };
+                    row.Children.Add(pinCircle);
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = p.Title + " • " + HereApiService.FormatDistBadge(distKm),
+                        FontSize = 11.5,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush(Colors.White),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxWidth = 148
+                    });
+                    btn.Content = row;
                     var captured = p;
                     btn.Click += async (s2, e2) =>
                     {
@@ -5011,7 +5198,6 @@ namespace HereNavigationSuite
                 }
             }
         }
-
 
         private void DriveBarEndNav_Tapped(object sender, TappedRoutedEventArgs e)
         {
@@ -5189,6 +5375,7 @@ namespace HereNavigationSuite
         // =========================================================================
         // MILESTONE 5: LIVESIGHT AR CONTROLS, HERE EXPLORE & NOKIA PLACE TAG
         // =========================================================================
+
         private void LiveSightPause_Click(object sender, RoutedEventArgs e)
         {
             _liveSightPaused = !_liveSightPaused;
@@ -5961,6 +6148,485 @@ namespace HereNavigationSuite
                 RenderOfflineHierarchyLevel();
                 await RefreshOfflineStatsAsync();
             }
+        }
+
+
+        // =========================================================================
+        // MILESTONE 6: HERE AUTO, AUTO COMPANION & DUAL-MODE ELM327 OBD-II
+        // =========================================================================
+        private DispatcherTimer _autoTelemetryTimer;
+        private bool _autoObdEventWired = false;
+        private bool _autoPollBusy = false;
+        private double _autoVirtualTripKm = 0.0;
+        private double _autoPrevLat = 0.0;
+        private double _autoPrevLon = 0.0;
+
+        private void RefreshAutoViewState()
+        {
+            if (!_autoObdEventWired)
+            {
+                _autoObdEventWired = true;
+                Obd2Elm327Service.Disconnected += OnObd2Disconnected;
+            }
+            SyncAutoTogglesUi();
+            RefreshAutoParkedCarUi();
+            EnsureAutoTelemetryTimerRunning();
+            UpdateAutoTelemetrySnapshotAsync();
+        }
+
+        private void EnsureAutoTelemetryTimerRunning()
+        {
+            if (_autoTelemetryTimer == null)
+            {
+                _autoTelemetryTimer = new DispatcherTimer();
+                _autoTelemetryTimer.Interval = TimeSpan.FromMilliseconds(1500);
+                _autoTelemetryTimer.Tick += (s, e) =>
+                {
+                    if ((AutoViewRoot != null && AutoViewRoot.Visibility == Visibility.Visible) || Obd2Elm327Service.IsConnected)
+                    {
+                        UpdateAutoTelemetrySnapshotAsync();
+                    }
+                };
+            }
+            if (!_autoTelemetryTimer.IsEnabled)
+            {
+                _autoTelemetryTimer.Start();
+            }
+        }
+
+        private void SyncAutoTogglesUi()
+        {
+            bool virtOn = AppSettings.AutoVirtualGpsTelemetry;
+            if (AutoVirtGpsToggleFill != null) AutoVirtGpsToggleFill.Visibility = virtOn ? Visibility.Visible : Visibility.Collapsed;
+            if (AutoVirtGpsToggleThumb != null) AutoVirtGpsToggleThumb.HorizontalAlignment = virtOn ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (AutoVirtGpsStateText != null) AutoVirtGpsStateText.Text = virtOn ? "On (active when no OBD-II dongle connected)" : "Off (requires paired ELM327 adapter)";
+
+            bool autoParkOn = AppSettings.AutoParkOnBtDisconnect;
+            if (AutoParkBtToggleFill != null) AutoParkBtToggleFill.Visibility = autoParkOn ? Visibility.Visible : Visibility.Collapsed;
+            if (AutoParkBtToggleThumb != null) AutoParkBtToggleThumb.HorizontalAlignment = autoParkOn ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (AutoParkBtStateText != null) AutoParkBtStateText.Text = autoParkOn ? "On (saves parked car GPS automatically)" : "Off (manual Park Car Here only)";
+        }
+
+        private void RefreshAutoParkedCarUi()
+        {
+            if (AutoParkedAddressText == null || AutoParkedMetaText == null) return;
+            if (!AppSettings.HasParkedCar)
+            {
+                AutoParkedAddressText.Text = "No parked car saved yet";
+                AutoParkedMetaText.Text = "Tap 'Park Car Here' or enable Auto-park on BT disconnect";
+                return;
+            }
+            AutoParkedAddressText.Text = string.IsNullOrWhiteSpace(AppSettings.ParkedCarAddress)
+                ? string.Format(CultureInfo.InvariantCulture, "{0:F5}, {1:F5}", AppSettings.ParkedCarLat, AppSettings.ParkedCarLon)
+                : AppSettings.ParkedCarAddress;
+
+            double curLat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double curLon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            double distKm = HereApiService.HaversineKm(curLat, curLon, AppSettings.ParkedCarLat, AppSettings.ParkedCarLon);
+            string distStr = distKm < 1.0
+                ? string.Format(CultureInfo.InvariantCulture, "{0:F0} m away", distKm * 1000.0)
+                : string.Format(CultureInfo.InvariantCulture, "{0:F2} km away", distKm);
+            string ts = string.IsNullOrWhiteSpace(AppSettings.ParkedCarTimestamp) ? "" : (" • Saved " + AppSettings.ParkedCarTimestamp);
+            AutoParkedMetaText.Text = distStr + ts;
+        }
+
+        private async void UpdateAutoTelemetrySnapshotAsync()
+        {
+            if (_autoPollBusy) return;
+            _autoPollBusy = true;
+            try
+            {
+                double gpsSpeedKmh = _lastGpsFix != null ? Math.Max(0.0, _lastGpsFix.SpeedKmh) : 0.0;
+                if (_lastGpsFix != null)
+                {
+                    if (Math.Abs(_autoPrevLat) > 0.0001 || Math.Abs(_autoPrevLon) > 0.0001)
+                    {
+                        double segKm = HereApiService.HaversineKm(_autoPrevLat, _autoPrevLon, _lastGpsFix.Lat, _lastGpsFix.Lon);
+                        if (segKm > 0.005 && segKm < 2.0) _autoVirtualTripKm += segKm;
+                    }
+                    _autoPrevLat = _lastGpsFix.Lat;
+                    _autoPrevLon = _lastGpsFix.Lon;
+                }
+
+                ObdTelemetrySnapshot snap;
+                if (Obd2Elm327Service.IsConnected)
+                {
+                    snap = await Obd2Elm327Service.PollTelemetryOnceAsync(gpsSpeedKmh);
+                }
+                else if (AppSettings.AutoVirtualGpsTelemetry)
+                {
+                    snap = Obd2Elm327Service.ComputeVirtualGpsTelemetry(gpsSpeedKmh, _autoVirtualTripKm, _lastGpsFix != null);
+                }
+                else
+                {
+                    snap = new ObdTelemetrySnapshot
+                    {
+                        IsLiveObd = false,
+                        ModeLabel = "DISCONNECTED",
+                        SpeedKmh = 0,
+                        Rpm = 0,
+                        CoolantC = 0,
+                        FuelPercent = -1,
+                        ThrottlePercent = 0,
+                        BatteryVolts = 0,
+                        EstimatedRangeKm = 0,
+                        UpdatedUtc = DateTime.UtcNow
+                    };
+                }
+
+                bool imperial = AppSettings.UnitsSystem == "imperial";
+                double dispSpeed = imperial ? snap.SpeedKmh * 0.621371 : snap.SpeedKmh;
+                if (AutoSpeedValText != null) AutoSpeedValText.Text = string.Format(CultureInfo.InvariantCulture, "{0:F0}", dispSpeed);
+                if (AutoSpeedUnitText != null) AutoSpeedUnitText.Text = imperial ? "mph" : "km/h";
+                if (AutoRpmValText != null) AutoRpmValText.Text = snap.Rpm > 0 ? snap.Rpm.ToString(CultureInfo.InvariantCulture) : "--";
+                if (AutoCoolantValText != null) AutoCoolantValText.Text = snap.CoolantC != 0 ? (snap.CoolantC.ToString(CultureInfo.InvariantCulture) + "°C") : "--";
+                if (AutoFuelValText != null) AutoFuelValText.Text = snap.FuelPercent >= 0 ? string.Format(CultureInfo.InvariantCulture, "{0:F0}%", snap.FuelPercent) : "--";
+                if (AutoRangeValText != null) AutoRangeValText.Text = snap.EstimatedRangeKm > 0
+                    ? (imperial
+                        ? string.Format(CultureInfo.InvariantCulture, "~{0:F0} mi", snap.EstimatedRangeKm * 0.621371)
+                        : string.Format(CultureInfo.InvariantCulture, "~{0:F0} km", snap.EstimatedRangeKm))
+                    : "no range";
+                if (AutoVoltValText != null) AutoVoltValText.Text = snap.BatteryVolts > 0.1 ? string.Format(CultureInfo.InvariantCulture, "{0:F1}V", snap.BatteryVolts) : "--";
+                if (AutoThrottleValText != null) AutoThrottleValText.Text = snap.ThrottlePercent > 0 ? string.Format(CultureInfo.InvariantCulture, "{0:F0}%", snap.ThrottlePercent) : "--";
+
+                if (AutoModeBadgeText != null) AutoModeBadgeText.Text = snap.ModeLabel ?? "STANDBY";
+                if (AutoModeBadge != null)
+                {
+                    Color accent = snap.IsLiveObd
+                        ? Color.FromArgb(0xFF, 0x22, 0xC5, 0x5E)
+                        : (snap.ModeLabel == "DISCONNECTED"
+                            ? Color.FromArgb(0xFF, 0x9C, 0xA3, 0xAF)
+                            : Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5));
+                    AutoModeBadge.BorderBrush = new SolidColorBrush(accent);
+                    if (AutoModeBadgeText != null) AutoModeBadgeText.Foreground = new SolidColorBrush(accent);
+                }
+                if (AutoStatusSubText != null)
+                {
+                    AutoStatusSubText.Text = snap.IsLiveObd
+                        ? ("ELM327 Live: " + (Obd2Elm327Service.ConnectedDeviceName ?? "OBD-II"))
+                        : (AppSettings.AutoVirtualGpsTelemetry ? "Auto Companion • Virtual GPS Telemetry active" : "Auto Companion • Pair ELM327 to view live OBD-II");
+                }
+                RefreshAutoParkedCarUi();
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("AUTO", "Telemetry refresh error: " + ex.Message);
+            }
+            finally
+            {
+                _autoPollBusy = false;
+            }
+        }
+
+        private async void OnObd2Disconnected(string reason)
+        {
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+            {
+                if (AutoObdStatusText != null) AutoObdStatusText.Text = "OBD-II disconnected (" + (reason ?? "link closed") + ").";
+                if (AppSettings.AutoParkOnBtDisconnect)
+                {
+                    DiagLog.Info("AUTO", "Auto-park triggered on Bluetooth OBD-II disconnect.");
+                    await SaveParkedCarAtCurrentLocationAsync("Auto-parked on OBD-II disconnect");
+                }
+                UpdateAutoTelemetrySnapshotAsync();
+            });
+        }
+
+        private void AutoLaunchDrive_Click(object sender, RoutedEventArgs e)
+        {
+            DiagLog.Info("AUTO", "Launching HERE Drive+ from HERE Auto Home Hub");
+            SwitchActiveView("drive");
+        }
+
+        private async void AutoFuelNearby_Click(object sender, RoutedEventArgs e)
+        {
+            await RunAutoCompanionCategorySearchAsync("fuel", "NEARBY FUEL STATIONS");
+        }
+
+        private async void AutoParkingNearby_Click(object sender, RoutedEventArgs e)
+        {
+            await RunAutoCompanionCategorySearchAsync("parking", "NEARBY PARKING LOTS");
+        }
+
+        private async Task RunAutoCompanionCategorySearchAsync(string category, string headerTitle)
+        {
+            if (AutoCompanionHeaderText != null) AutoCompanionHeaderText.Text = headerTitle + " (SEARCHING...)";
+            if (AutoCompanionResultsPanel != null)
+            {
+                AutoCompanionResultsPanel.Children.Clear();
+                AutoCompanionResultsPanel.Children.Add(new TextBlock
+                {
+                    Text = "Searching nearest " + category + " around current GPS...",
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x9C, 0xA3, 0xAF)),
+                    FontSize = 13
+                });
+            }
+
+            try
+            {
+                double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+                double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+                DiagLog.Info("AUTO", "Companion search category=" + category + " at " + lat.ToString("F5", CultureInfo.InvariantCulture) + "," + lon.ToString("F5", CultureInfo.InvariantCulture));
+                List<PlaceResult> results = await HereApiService.SearchAlongRouteAsync(category, lat, lon, null);
+
+                if (AutoCompanionResultsPanel == null) return;
+                AutoCompanionResultsPanel.Children.Clear();
+                if (AutoCompanionHeaderText != null) AutoCompanionHeaderText.Text = headerTitle + " (" + (results != null ? results.Count : 0) + ")";
+
+                if (results == null || results.Count == 0)
+                {
+                    AutoCompanionResultsPanel.Children.Add(new TextBlock
+                    {
+                        Text = "No nearby " + category + " found within 15 km.",
+                        Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x9C, 0xA3, 0xAF)),
+                        FontSize = 13,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    return;
+                }
+
+                for (int i = 0; i < Math.Min(results.Count, 12); i++)
+                {
+                    PlaceResult place = results[i];
+                    PlaceResult captured = place;
+                    double distKm = HereApiService.HaversineKm(lat, lon, place.Lat, place.Lon);
+                    string distText = distKm < 1.0
+                        ? string.Format(CultureInfo.InvariantCulture, "{0:F0} m", distKm * 1000.0)
+                        : string.Format(CultureInfo.InvariantCulture, "{0:F1} km", distKm);
+
+                    var card = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x14, 0x18, 0x20)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x26, 0x2D, 0x38)),
+                        BorderThickness = new Thickness(1),
+                        Padding = new Thickness(10, 8, 10, 8),
+                        Margin = new Thickness(0, 0, 0, 8)
+                    };
+                    var sp = new StackPanel();
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = place.Title + "  •  " + distText,
+                        Foreground = new SolidColorBrush(Colors.White),
+                        FontSize = 14,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    if (!string.IsNullOrWhiteSpace(place.Address))
+                    {
+                        sp.Children.Add(new TextBlock
+                        {
+                            Text = place.Address,
+                            Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x9C, 0xA3, 0xAF)),
+                            FontSize = 12,
+                            TextWrapping = TextWrapping.Wrap,
+                            Margin = new Thickness(0, 2, 0, 0)
+                        });
+                    }
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+                    var mapBtn = new Button
+                    {
+                        Content = "Map",
+                        Padding = new Thickness(10, 4, 10, 4),
+                        Margin = new Thickness(0, 0, 8, 0),
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x12, 0x41, 0x91)),
+                        Foreground = new SolidColorBrush(Colors.White),
+                        BorderThickness = new Thickness(0),
+                        FontSize = 12
+                    };
+                    mapBtn.Click += async (s2, e2) =>
+                    {
+                        _selectedPlace = captured;
+                        _mapLat = captured.Lat;
+                        _mapLon = captured.Lon;
+                        if (_mapZoom < 16) _mapZoom = 16;
+                        SwitchActiveView("map");
+                        await RenderMapAsync();
+                    };
+                    var driveBtn = new Button
+                    {
+                        Content = "Drive+",
+                        Padding = new Thickness(12, 4, 12, 4),
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5)),
+                        Foreground = new SolidColorBrush(Colors.Black),
+                        BorderThickness = new Thickness(0),
+                        FontSize = 12,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold
+                    };
+                    driveBtn.Click += async (s2, e2) =>
+                    {
+                        AppSettings.TravelMode = "car";
+                        _selectedPlace = captured;
+                        await CalculateAndPreviewRoutesAsync(true);
+                    };
+                    row.Children.Add(mapBtn);
+                    row.Children.Add(driveBtn);
+                    sp.Children.Add(row);
+                    card.Child = sp;
+                    AutoCompanionResultsPanel.Children.Add(card);
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("AUTO", "Companion search failed: " + ex.Message);
+                if (AutoCompanionHeaderText != null) AutoCompanionHeaderText.Text = headerTitle + " (ERROR)";
+            }
+        }
+
+        private async void AutoParkHere_Click(object sender, RoutedEventArgs e)
+        {
+            await SaveParkedCarAtCurrentLocationAsync("Manually saved in HERE Auto");
+        }
+
+        private async Task SaveParkedCarAtCurrentLocationAsync(string note)
+        {
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            string addr = string.Format(CultureInfo.InvariantCulture, "{0:F5}, {1:F5}", lat, lon);
+            try
+            {
+                PlaceResult rev = await HereApiService.ReverseGeocodeAsync(lat, lon);
+                if (rev != null && !string.IsNullOrWhiteSpace(rev.Title))
+                {
+                    addr = rev.Title + (string.IsNullOrWhiteSpace(rev.Address) ? "" : (", " + rev.Address));
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("AUTO", "Parked car reverse geocode fallback: " + ex.Message);
+            }
+
+            AppSettings.HasParkedCar = true;
+            AppSettings.ParkedCarLat = lat;
+            AppSettings.ParkedCarLon = lon;
+            AppSettings.ParkedCarAddress = addr;
+            AppSettings.ParkedCarNote = note ?? "";
+            AppSettings.ParkedCarTimestamp = DateTime.Now.ToString("dd MMM, HH:mm", CultureInfo.InvariantCulture);
+
+            DiagLog.Info("AUTO", "Saved parked car at " + addr + " (" + lat.ToString("F5", CultureInfo.InvariantCulture) + "," + lon.ToString("F5", CultureInfo.InvariantCulture) + ")");
+            RefreshAutoParkedCarUi();
+            ShowToastAsync("Parked car saved: " + addr);
+        }
+
+        private async void AutoWalkToCar_Click(object sender, RoutedEventArgs e)
+        {
+            if (!AppSettings.HasParkedCar)
+            {
+                ShowToastAsync("Save your parked car location first.");
+                return;
+            }
+            AppSettings.TravelMode = "walk";
+            _selectedPlace = new PlaceResult
+            {
+                Title = "My Parked Car",
+                Address = AppSettings.ParkedCarAddress,
+                Lat = AppSettings.ParkedCarLat,
+                Lon = AppSettings.ParkedCarLon,
+                Category = "Parking"
+            };
+            DiagLog.Info("AUTO", "Starting walking route back to parked car");
+            await CalculateAndPreviewRoutesAsync(true);
+        }
+
+        private void AutoClearParkedCar_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.HasParkedCar = false;
+            AppSettings.ParkedCarAddress = "";
+            AppSettings.ParkedCarTimestamp = "";
+            AppSettings.ParkedCarNote = "";
+            DiagLog.Info("AUTO", "Cleared saved parked car location");
+            RefreshAutoParkedCarUi();
+            ShowToastAsync("Parked car cleared.");
+        }
+
+        private async void AutoObdScan_Click(object sender, RoutedEventArgs e)
+        {
+            if (AutoObdStatusText != null) AutoObdStatusText.Text = "Scanning paired Bluetooth Classic SPP adapters...";
+            if (AutoObdAdaptersPanel != null) AutoObdAdaptersPanel.Children.Clear();
+            List<ObdAdapterInfo> adapters = await Obd2Elm327Service.ScanPairedSerialAdaptersAsync();
+            if (AutoObdAdaptersPanel == null) return;
+
+            if (adapters == null || adapters.Count == 0)
+            {
+                if (AutoObdStatusText != null) AutoObdStatusText.Text = "No paired SPP adapters found. Pair ELM327 in Windows Bluetooth Settings first.";
+                return;
+            }
+
+            if (AutoObdStatusText != null) AutoObdStatusText.Text = "Found " + adapters.Count + " paired SPP adapter(s). Tap one to connect:";
+            foreach (ObdAdapterInfo dev in adapters)
+            {
+                ObdAdapterInfo captured = dev;
+                var btn = new Button
+                {
+                    Content = (dev.IsLikelyObd ? "[ELM327] " : "[BT SPP] ") + dev.Name,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Padding = new Thickness(12, 8, 12, 8),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Background = new SolidColorBrush(dev.IsLikelyObd
+                        ? Color.FromArgb(0xFF, 0x12, 0x41, 0x91)
+                        : Color.FromArgb(0xFF, 0x1A, 0x20, 0x2B)),
+                    Foreground = new SolidColorBrush(Colors.White),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5)),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 13
+                };
+                btn.Click += async (s2, e2) =>
+                {
+                    if (AutoObdStatusText != null) AutoObdStatusText.Text = "Connecting to " + captured.Name + "...";
+                    string msg = await Obd2Elm327Service.ConnectAsync(captured.Id, captured.Name);
+                    if (AutoObdStatusText != null) AutoObdStatusText.Text = msg;
+                    if (Obd2Elm327Service.IsConnected)
+                    {
+                        AppSettings.AutoLastObdDeviceName = captured.Name;
+                        EnsureAutoTelemetryTimerRunning();
+                    }
+                    UpdateAutoTelemetrySnapshotAsync();
+                };
+                AutoObdAdaptersPanel.Children.Add(btn);
+            }
+        }
+
+        private void AutoObdDisconnect_Click(object sender, RoutedEventArgs e)
+        {
+            Obd2Elm327Service.Disconnect("User disconnected");
+            if (AutoObdStatusText != null) AutoObdStatusText.Text = "Disconnected from OBD-II adapter.";
+            UpdateAutoTelemetrySnapshotAsync();
+        }
+
+        private async void AutoObdReadDtc_Click(object sender, RoutedEventArgs e)
+        {
+            if (AutoDtcOutputText == null) return;
+            AutoDtcOutputText.Visibility = Visibility.Visible;
+            if (!Obd2Elm327Service.IsConnected)
+            {
+                AutoDtcOutputText.Text = "Connect to a paired ELM327 OBD-II adapter first to read live vehicle fault codes (Mode 03).";
+                return;
+            }
+            AutoDtcOutputText.Text = "Reading Mode 03 diagnostic trouble codes...";
+            List<string> dtcs = await Obd2Elm327Service.ReadDtcCodesAsync();
+            if (dtcs == null || dtcs.Count == 0)
+            {
+                AutoDtcOutputText.Text = "No active diagnostic trouble codes (MIL clear).";
+            }
+            else
+            {
+                AutoDtcOutputText.Text = "Fault Codes: " + string.Join(" | ", dtcs);
+            }
+        }
+
+        private void AutoVirtGpsToggle_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.AutoVirtualGpsTelemetry = !AppSettings.AutoVirtualGpsTelemetry;
+            DiagLog.Info("AUTO", "Virtual GPS telemetry toggled -> " + AppSettings.AutoVirtualGpsTelemetry);
+            SyncAutoTogglesUi();
+            UpdateAutoTelemetrySnapshotAsync();
+        }
+
+        private void AutoParkBtToggle_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.AutoParkOnBtDisconnect = !AppSettings.AutoParkOnBtDisconnect;
+            DiagLog.Info("AUTO", "Auto-park on BT disconnect toggled -> " + AppSettings.AutoParkOnBtDisconnect);
+            SyncAutoTogglesUi();
         }
 
 }
