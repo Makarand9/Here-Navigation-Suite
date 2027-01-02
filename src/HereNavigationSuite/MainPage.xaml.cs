@@ -3624,6 +3624,48 @@ namespace HereNavigationSuite
         private int _transitSelectedLegIdx = 0;
         private CancellationTokenSource _transitSuggestCts;
 
+
+        private Canvas CreateWalkIconCanvas(double scale, SolidColorBrush fill)
+        {
+            var c = new Canvas { Width = 20 * scale, Height = 24 * scale };
+            var head = new Ellipse { Width = 4.6 * scale, Height = 4.6 * scale, Fill = fill };
+            Canvas.SetLeft(head, 8.2 * scale); Canvas.SetTop(head, 1.0 * scale);
+            c.Children.Add(head);
+            c.Children.Add(new Line { X1 = 10.2 * scale, Y1 = 6.2 * scale, X2 = 9.0 * scale, Y2 = 13.5 * scale, Stroke = fill, StrokeThickness = 2.6 * scale });
+            c.Children.Add(new Line { X1 = 9.8 * scale, Y1 = 7.6 * scale, X2 = 15.2 * scale, Y2 = 11.4 * scale, Stroke = fill, StrokeThickness = 2.0 * scale });
+            c.Children.Add(new Line { X1 = 9.8 * scale, Y1 = 7.6 * scale, X2 = 5.4 * scale, Y2 = 12.0 * scale, Stroke = fill, StrokeThickness = 2.0 * scale });
+            c.Children.Add(new Line { X1 = 9.0 * scale, Y1 = 13.5 * scale, X2 = 14.2 * scale, Y2 = 21.8 * scale, Stroke = fill, StrokeThickness = 2.3 * scale });
+            c.Children.Add(new Line { X1 = 9.0 * scale, Y1 = 13.5 * scale, X2 = 5.4 * scale, Y2 = 21.8 * scale, Stroke = fill, StrokeThickness = 2.3 * scale });
+            return c;
+        }
+
+        private Canvas CreateBusIconCanvas(double scale, SolidColorBrush bodyBrush, SolidColorBrush cutoutBrush, bool showCyanBar)
+        {
+            var c = new Canvas { Width = 22 * scale, Height = 25 * scale };
+            var body = new Rectangle { Width = 18 * scale, Height = 20.5 * scale, RadiusX = 3.2 * scale, RadiusY = 3.2 * scale, Fill = bodyBrush };
+            Canvas.SetLeft(body, 2 * scale); Canvas.SetTop(body, 1 * scale);
+            c.Children.Add(body);
+            var topBar = new Rectangle { Width = 9 * scale, Height = 1.8 * scale, RadiusX = 0.8 * scale, RadiusY = 0.8 * scale, Fill = showCyanBar ? new SolidColorBrush(Color.FromArgb(255, 40, 184, 240)) : cutoutBrush };
+            Canvas.SetLeft(topBar, 6.5 * scale); Canvas.SetTop(topBar, 2.8 * scale);
+            c.Children.Add(topBar);
+            var win = new Rectangle { Width = 14 * scale, Height = 8.4 * scale, RadiusX = 1.0 * scale, RadiusY = 1.0 * scale, Fill = cutoutBrush };
+            Canvas.SetLeft(win, 4 * scale); Canvas.SetTop(win, 6.2 * scale);
+            c.Children.Add(win);
+            var hl1 = new Ellipse { Width = 2.0 * scale, Height = 2.0 * scale, Fill = cutoutBrush };
+            Canvas.SetLeft(hl1, 4.6 * scale); Canvas.SetTop(hl1, 16.8 * scale);
+            c.Children.Add(hl1);
+            var hl2 = new Ellipse { Width = 2.0 * scale, Height = 2.0 * scale, Fill = cutoutBrush };
+            Canvas.SetLeft(hl2, 15.4 * scale); Canvas.SetTop(hl2, 16.8 * scale);
+            c.Children.Add(hl2);
+            var w1 = new Rectangle { Width = 2.8 * scale, Height = 3.2 * scale, Fill = bodyBrush };
+            Canvas.SetLeft(w1, 3.8 * scale); Canvas.SetTop(w1, 21.2 * scale);
+            c.Children.Add(w1);
+            var w2 = new Rectangle { Width = 2.8 * scale, Height = 3.2 * scale, Fill = bodyBrush };
+            Canvas.SetLeft(w2, 15.4 * scale); Canvas.SetTop(w2, 21.2 * scale);
+            c.Children.Add(w2);
+            return c;
+        }
+
         private bool HandleTransitBackButton()
         {
             if (TransitMoreDrawer != null && TransitMoreDrawer.Visibility == Visibility.Visible)
@@ -3831,7 +3873,7 @@ namespace HereNavigationSuite
                 var hits = await HereApiService.SearchPlacesAsync(q, lat, lon);
                 if (ct.IsCancellationRequested) return;
                 TransitSuggestList.Children.Clear();
-                int count = Math.Min(4, hits.Count);
+                int count = Math.Min(8, hits.Count);
                 for (int i = 0; i < count; i++)
                 {
                     var p = hits[i];
@@ -3860,7 +3902,8 @@ namespace HereNavigationSuite
                 }
                 TransitSuggestList.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
-            catch { }
+            catch (TaskCanceledException) { }
+            catch (Exception ex) { DiagLog.Warn("TRANSIT", "TransitToBox autocomplete error: " + ex.Message); }
         }
 
         private async Task LoadTransitNearbyStopsAsync()
@@ -3895,13 +3938,9 @@ namespace HereNavigationSuite
                 g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
                 var leftCol = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-                leftCol.Children.Add(new TextBlock
-                {
-                    Text = st.Mode == "train" ? "TRN" : "BUS",
-                    FontSize = 11,
-                    FontWeight = Windows.UI.Text.FontWeights.Bold,
-                    Foreground = new SolidColorBrush(Color.FromArgb(255, 47, 165, 213))
-                });
+                var busIco = CreateBusIconCanvas(0.85, new SolidColorBrush(Colors.White), new SolidColorBrush(Colors.Black), true);
+                busIco.HorizontalAlignment = HorizontalAlignment.Left;
+                leftCol.Children.Add(busIco);
                 leftCol.Children.Add(new TextBlock
                 {
                     Text = FormatTransitDistance(st.DistanceMeters),
@@ -4057,15 +4096,25 @@ namespace HereNavigationSuite
                         Background = ParseHexBrush(leg.ColorHex),
                         Margin = new Thickness(0, 0, 0, 2)
                     };
-                    block.Child = new TextBlock
+                    if (leg.Mode == "walk")
                     {
-                        Text = leg.Mode == "walk" ? "WALK" : (string.IsNullOrWhiteSpace(leg.LineNumber) ? "BUS" : leg.LineNumber),
-                        FontSize = leg.Mode == "walk" ? 10 : 14,
-                        FontWeight = Windows.UI.Text.FontWeights.SemiBold,
-                        Foreground = new SolidColorBrush(leg.ColorHex == "#B46EAD" ? Color.FromArgb(255, 15, 15, 15) : Colors.White),
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
+                        var wk = CreateWalkIconCanvas(0.82, new SolidColorBrush(Color.FromArgb(255, 235, 235, 235)));
+                        wk.HorizontalAlignment = HorizontalAlignment.Center;
+                        wk.VerticalAlignment = VerticalAlignment.Center;
+                        block.Child = wk;
+                    }
+                    else
+                    {
+                        block.Child = new TextBlock
+                        {
+                            Text = string.IsNullOrWhiteSpace(leg.LineNumber) ? "BUS" : leg.LineNumber,
+                            FontSize = 14,
+                            FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                            Foreground = new SolidColorBrush(leg.ColorHex == "#B46EAD" ? Color.FromArgb(255, 15, 15, 15) : Colors.White),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        };
+                    }
                     sp.Children.Add(block);
                 }
 
@@ -4145,14 +4194,12 @@ namespace HereNavigationSuite
                     FontWeight = Windows.UI.Text.FontWeights.Light,
                     Foreground = new SolidColorBrush(Color.FromArgb(255, 190, 190, 190))
                 });
-                col0.Children.Add(new TextBlock
-                {
-                    Text = leg.Mode == "walk" ? "WALK" : (leg.Mode == "train" ? "RAIL" : "BUS"),
-                    FontSize = 11,
-                    FontWeight = Windows.UI.Text.FontWeights.SemiBold,
-                    Foreground = legBrush,
-                    Margin = new Thickness(4, 18, 0, 0)
-                });
+                Canvas stepIco = leg.Mode == "walk"
+                    ? CreateWalkIconCanvas(0.95, new SolidColorBrush(Color.FromArgb(255, 140, 140, 140)))
+                    : CreateBusIconCanvas(0.95, legBrush, new SolidColorBrush(Colors.Black), false);
+                stepIco.HorizontalAlignment = HorizontalAlignment.Center;
+                stepIco.Margin = new Thickness(0, 16, 0, 0);
+                col0.Children.Add(stepIco);
                 Grid.SetColumn(col0, 0);
                 g.Children.Add(col0);
 
@@ -4354,16 +4401,10 @@ namespace HereNavigationSuite
                     Canvas.SetTop(pin, y1 - 31);
                     TransitMapOverlayCanvas.Children.Add(pin);
 
-                    var pinLbl = new TextBlock
-                    {
-                        Text = l.Mode == "train" ? "T" : "B",
-                        FontSize = 12,
-                        FontWeight = Windows.UI.Text.FontWeights.Bold,
-                        Foreground = new SolidColorBrush(Colors.White)
-                    };
-                    Canvas.SetLeft(pinLbl, x1 - 16);
-                    Canvas.SetTop(pinLbl, y1 - 28);
-                    TransitMapOverlayCanvas.Children.Add(pinLbl);
+                    var pinBus = CreateBusIconCanvas(0.76, new SolidColorBrush(Colors.White), new SolidColorBrush(Color.FromArgb(255, 10, 99, 243)), false);
+                    Canvas.SetLeft(pinBus, x1 - 21);
+                    Canvas.SetTop(pinBus, y1 - 29);
+                    TransitMapOverlayCanvas.Children.Add(pinBus);
                 }
             }
 
@@ -4409,8 +4450,16 @@ namespace HereNavigationSuite
 
             var activeLeg = itin.Legs[_transitSelectedLegIdx];
             var activeBrush = ParseHexBrush(activeLeg.ColorHex);
-            if (TransitMapLegBadge != null) TransitMapLegBadge.Background = activeBrush;
-            if (TransitMapLegBadgeText != null) TransitMapLegBadgeText.Text = activeLeg.Mode == "walk" ? "W" : (activeLeg.Mode == "train" ? "T" : "B");
+            if (TransitMapLegIconHost != null)
+            {
+                TransitMapLegIconHost.Children.Clear();
+                Canvas cardIco = activeLeg.Mode == "walk"
+                    ? CreateWalkIconCanvas(1.05, new SolidColorBrush(Color.FromArgb(255, 180, 180, 180)))
+                    : CreateBusIconCanvas(1.05, activeBrush, new SolidColorBrush(Colors.Black), false);
+                cardIco.HorizontalAlignment = HorizontalAlignment.Center;
+                cardIco.VerticalAlignment = VerticalAlignment.Center;
+                TransitMapLegIconHost.Children.Add(cardIco);
+            }
             if (TransitMapHeadsignText != null)
             {
                 TransitMapHeadsignText.Foreground = activeBrush;

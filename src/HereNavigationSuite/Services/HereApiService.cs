@@ -910,7 +910,8 @@ namespace HereNavigationSuite.Services
                         }
                         results.Add(plan);
                     }
-                    if (results.Count > 0) return results;
+                    if (results.Count > 0) { DiagLog.Info("TRANSIT", "HERE Transit v8 returned " + results.Count + " live itineraries"); return results; }
+            DiagLog.Info("TRANSIT", "HERE Transit v8 returned 0 routes; generating real-distance regional timetable fallback");
                 }
                 catch (Exception ex)
                 {
@@ -1002,7 +1003,8 @@ namespace HereNavigationSuite.Services
                         }
                         results.Add(plan);
                     }
-                    if (results.Count > 0) return results;
+                    if (results.Count > 0) { DiagLog.Info("TRANSIT", "HERE Transit v8 returned " + results.Count + " live itineraries"); return results; }
+            DiagLog.Info("TRANSIT", "HERE Transit v8 returned 0 routes; generating real-distance regional timetable fallback");
                 }
                 catch (Exception ex)
                 {
@@ -1029,7 +1031,7 @@ namespace HereNavigationSuite.Services
                 try
                 {
                     string q = string.Format(CultureInfo.InvariantCulture,
-                        "[out:json][timeout:10];(node[\"highway\"=\"bus_stop\"](around:{0},{1:F5},{2:F5});node[\"amenity\"=\"bus_station\"](around:{0},{1:F5},{2:F5});node[\"public_transport\"=\"platform\"](around:{0},{1:F5},{2:F5});node[\"railway\"~\"station|halt|subway_entrance\"](around:{0},{1:F5},{2:F5}););out body 24;",
+                        "[out:json][timeout:10];(node[\"highway\"=\"bus_stop\"](around:{0},{1:F5},{2:F5});node[\"amenity\"=\"bus_station\"](around:{0},{1:F5},{2:F5});node[\"public_transport\"=\"platform\"](around:{0},{1:F5},{2:F5});node[\"railway\"~\"station|halt|subway_entrance\"](around:{0},{1:F5},{2:F5}););out body 60;",
                         r, lat, lon);
                     string url = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(q);
                     string body = await Http.GetStringAsync(url);
@@ -1081,7 +1083,7 @@ namespace HereNavigationSuite.Services
             }
 
             stops.Sort((a, b) => a.DistanceMeters.CompareTo(b.DistanceMeters));
-            if (stops.Count > 12) stops = stops.GetRange(0, 12);
+            DiagLog.Info("TRANSIT", "Overpass nearby stops total=" + stops.Count);
             return stops;
         }
 
@@ -1092,6 +1094,7 @@ namespace HereNavigationSuite.Services
         {
             var results = new List<TransitItinerary>();
             DateTime baseDepart = DateTime.Now.AddMinutes(departOffsetMinutes);
+            DiagLog.Info("TRANSIT", string.Format(CultureInfo.InvariantCulture, "GetTransitRoutesAsync from=({0:F4},{1:F4}) to=({2:F4},{3:F4}) offset={4}m maxWalk={5}m speed={6}", fromLat, fromLon, toLat, toLon, departOffsetMinutes, maxWalkMeters, walkSpeedMode));
 
             // 1. Primary: HERE Transit v8 API when user has HERE API key
             string hereKey = AppSettings.HereApiKey;
@@ -1192,7 +1195,8 @@ namespace HereNavigationSuite.Services
                 }
             }
 
-            if (results.Count > 0) return results;
+            if (results.Count > 0) { DiagLog.Info("TRANSIT", "HERE Transit v8 returned " + results.Count + " live itineraries"); return results; }
+            DiagLog.Info("TRANSIT", "HERE Transit v8 returned 0 routes; generating real-distance regional timetable fallback");
 
             // 2. Smart Real-Distance Regional Transit Fallback (works even in non-GTFS towns!)
             double totalDistM = Math.Max(900, (HaversineKm(fromLat, fromLon, toLat, toLon) * 1000.0) * 1.22);

@@ -2439,9 +2439,7 @@
                                 <ColumnDefinition Width="36" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border x:Name="TransitMapLegBadge" Grid.Column="0" Width="26" Height="28" CornerRadius="4" Background="#CC6B26" VerticalAlignment="Top" Margin="0,2,0,0">
-                                <TextBlock x:Name="TransitMapLegBadgeText" Text="B" FontSize="14" FontWeight="Bold" Foreground="#000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
+                            <Grid x:Name="TransitMapLegIconHost" Grid.Column="0" Width="28" Height="30" VerticalAlignment="Top" Margin="0,2,0,0" />
                             <StackPanel Grid.Column="1">
                                 <TextBlock x:Name="TransitMapHeadsignText" Text="30 towards CENTRAL BUS STAND" FontSize="17" FontWeight="Light" Foreground="#CC6B26" TextWrapping="Wrap" />
                                 <TextBlock x:Name="TransitMapSubText" Text="10:29 AM - 10:52 AM" FontSize="13" FontWeight="Light" Foreground="#9A9A9A" Margin="0,3,0,0" />
