@@ -142,7 +142,7 @@
                       PointerMoved="MapViewport_PointerMoved"
                       PointerReleased="MapViewport_PointerReleased"
                       PointerCanceled="MapViewport_PointerCanceled">
-                    <Grid x:Name="MapTransformHost" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                    <Grid x:Name="MapTransformHost" CacheMode="BitmapCache" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
                         <Grid.RenderTransform>
                             <CompositeTransform x:Name="MapLiveTransform" />
                         </Grid.RenderTransform>
@@ -1097,6 +1097,9 @@
                     </Grid>
                 </Grid>
 
+                <!-- Flat 2D Perspective-Projected Route Canvas (OUTSIDE PlaneProjection -> 100% visible in BOTH 3D & 2D compass modes!) -->
+                <Canvas x:Name="DriveRouteOverlay3D" IsHitTestVisible="False" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+
                 <!-- 1:1 WP8.1 3D Sky-Horizon Gradient Fade (Eliminates hard top tile edge!) -->
                 <Rectangle x:Name="DriveSkyHorizonOverlay"
                            VerticalAlignment="Top"
@@ -1959,23 +1962,31 @@
             <Grid x:Name="HudOverlay" Canvas.ZIndex="60"
                   Grid.Row="0" Grid.RowSpan="4" Grid.Column="0" Grid.ColumnSpan="2"
                   Visibility="Collapsed"
-                  Background="#000000"
-                  Tapped="HudOverlay_Tapped">
-                <Grid RenderTransformOrigin="0.5,0.5" Margin="24">
+                  Background="#000000">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" RenderTransformOrigin="0.5,0.5" Margin="20" Tapped="HudOverlay_Tapped">
                     <Grid.RenderTransform>
-                        <ScaleTransform ScaleX="-1" ScaleY="1" />
+                        <ScaleTransform x:Name="HudMirrorScale" ScaleX="-1" ScaleY="1" />
                     </Grid.RenderTransform>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock x:Name="HudArrowText" Text="&#x2191;" FontSize="96" FontWeight="Bold" Foreground="#00E5FF" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="HudDistText" Text="0 m" FontSize="54" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="HudStreetText" Text="HERE Drive+ HUD" FontSize="24" Foreground="#B8D8F0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,18" />
+                        <TextBlock x:Name="HudArrowText" Text="&#x2191;" FontSize="92" FontWeight="Bold" Foreground="#00E5FF" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="HudDistText" Text="0 m" FontSize="52" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="HudStreetText" Text="HERE Drive+ HUD Pro" FontSize="22" Foreground="#B8D8F0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,4,0,14" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock x:Name="HudSpeedText" Text="0 km/h" FontSize="38" FontWeight="Bold" Foreground="#38D658" Margin="0,0,28,0" />
+                            <TextBlock x:Name="HudSpeedText" Text="0 km/h" FontSize="38" FontWeight="Bold" Foreground="#00FF88" Margin="0,0,26,0" />
                             <TextBlock x:Name="HudEtaText" Text="--:--" FontSize="38" FontWeight="SemiBold" Foreground="#FFFFFF" />
                         </StackPanel>
-                        <TextBlock Text="Tap anywhere to exit HUD" FontSize="13" Foreground="#666666" HorizontalAlignment="Center" Margin="0,24,0,0" />
+                        <TextBlock x:Name="HudObdStripText" Text="RPM --  •  --°C  •  --% Fuel  •  --V" FontSize="15" FontWeight="SemiBold" Foreground="#49D1C5" HorizontalAlignment="Center" Margin="0,12,0,0" />
                     </StackPanel>
                 </Grid>
+                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0,12,14">
+                    <Button x:Name="HudMirrorBtn" Content="Mirror: ON" Padding="14,7" Margin="0,0,8,0" Background="#161A20" Foreground="#49D1C5" BorderBrush="#49D1C5" BorderThickness="1" FontSize="13" Click="HudMirrorToggle_Click" />
+                    <Button x:Name="HudThemeBtn" Content="Theme: Cyan" Padding="14,7" Margin="0,0,8,0" Background="#161A20" Foreground="#FFFFFF" BorderBrush="#44FFFFFF" BorderThickness="1" FontSize="13" Click="HudThemeCycle_Click" />
+                    <Button Content="Exit HUD" Padding="14,7" Background="#B80F0A" Foreground="#FFFFFF" BorderThickness="0" FontSize="13" FontWeight="SemiBold" Click="HudExitBtn_Click" />
+                </StackPanel>
             </Grid>
         </Grid>
 
@@ -2031,6 +2042,9 @@
 
                     <!-- Current Area 1-Tap Pack -->
                     <Button x:Name="DownloadCurrentRegionBtn" Content="Download Current Area (20 km full Z10-Z15)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,12" Background="#124191" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="DownloadRegionPack_Click" Tag="current" />
+
+                    <!-- Instant World Search across all 7 Continents, 195 Countries, 36 Indian States/UTs & Districts -->
+                    <TextBox x:Name="OfflineSearchBox" PlaceholderText="Search continent, country, state, or district..." Background="#161A20" Foreground="#FFFFFF" BorderBrush="#49D1C5" BorderThickness="1" Margin="0,0,0,10" TextChanged="OfflineSearchBox_TextChanged" />
 
                     <!-- 4-Level Hierarchical Offline Maps Browser: Continent -> Country -> State -> District -->
                     <Grid Margin="0,0,0,8">
@@ -2268,7 +2282,7 @@
                     </Grid>
                     <TextBlock Text="about" FontSize="52" FontWeight="SemiLight" Foreground="#FFFFFF" Margin="0,-6,0,24" />
 
-                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.16" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
+                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.17" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
                     <TextBlock Text="with map data HERE / OSM offline" FontSize="15" Foreground="#8C8C8C" Margin="0,2,0,30" />
 
                     <!-- Airy Unboxed SemiLight Links (Matching WP8.1 About Reference) -->
@@ -2970,14 +2984,14 @@
                                 <RowDefinition Height="74" />
                                 <RowDefinition Height="74" />
                             </Grid.RowDefinitions>
-                            <Button Grid.Row="0" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#D96B00" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Eat &amp; Drink" Tag="restaurant hotel cafe food" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="0" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#124191" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Fuel" Tag="petrol pump fuel station" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="1" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#008A84" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Hotels &amp; Stay" Tag="hotel lodge resort" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="1" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#B80F0A" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Hospitals" Tag="hospital clinic pharmacy" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="2" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#2E7D32" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="ATM" Tag="bank atm" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="2" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#1B6EC2" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Transit &amp; Rail" Tag="bus stand railway station" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="3" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#6A1B9A" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Shopping" Tag="market supermarket mall" Click="ExploreCategory_Click" />
-                            <Button Grid.Row="3" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#37474F" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Sights &amp; Parks" Tag="temple park landmark" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="0" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#D96B00" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Eat &amp; Drink" Tag="food" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="0" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#124191" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Fuel" Tag="fuel" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="1" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#008A84" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Hotels &amp; Stay" Tag="hotel" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="1" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#B80F0A" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Hospitals" Tag="hospital" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="2" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#2E7D32" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="ATM" Tag="atm" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="2" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#1B6EC2" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Transit &amp; Rail" Tag="transit" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="3" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#6A1B9A" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Shopping" Tag="shopping" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="3" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#37474F" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Sights &amp; Parks" Tag="sights" Click="ExploreCategory_Click" />
                         </Grid>
                     </StackPanel>
                 </ScrollViewer>
@@ -3250,6 +3264,41 @@
                                 </Grid>
                             </Button>
                         </Grid>
+
+                        <!-- Uniform WP8.1 Settings Toggle #3: Live Tile Companion -->
+                        <Grid Margin="0,4,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="Live Tile updates" FontSize="16" FontWeight="SemiLight" Foreground="#FFFFFF" />
+                                <TextBlock x:Name="AutoLiveTileStateText" Text="On (Parked Car &amp; GPX Trip tiles)" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Padding="0" Background="Transparent" BorderThickness="0" VerticalAlignment="Center" Click="AutoLiveTileToggle_Click">
+                                <Grid Width="74" Height="32">
+                                    <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                        <Rectangle x:Name="AutoLiveTileToggleFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
+                                    </Border>
+                                    <Border x:Name="AutoLiveTileToggleThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
+                                </Grid>
+                            </Button>
+                        </Grid>
+
+                        <!-- MILESTONE 7: WINDSHIELD HUD PRO + GPX TRIP RECORDER & SAVED TRACKS -->
+                        <TextBlock Text="GPX TRIP RECORDER &amp; HUD PRO" FontSize="12" FontWeight="SemiBold" Foreground="#49D1C5" Margin="0,8,0,6" />
+                        <TextBlock x:Name="AutoTripStatsText" Text="Ready to record GPS drive/ride track (.gpx)" FontSize="12" Foreground="#B8C0C8" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button x:Name="AutoGpxRecordBtn" Content="Start Trip" Padding="12,7" Margin="0,0,6,0" Background="#2E7D32" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold" BorderThickness="0" Click="AutoGpxRecordToggle_Click" />
+                            <Button Content="Import .GPX" Padding="12,7" Margin="0,0,6,0" Background="#124191" Foreground="#FFFFFF" FontSize="13" BorderThickness="0" Click="AutoGpxImport_Click" />
+                            <Button Content="HUD Pro" Padding="12,7" Background="#008A84" Foreground="#FFFFFF" FontSize="13" FontWeight="SemiBold" BorderThickness="0" Click="AutoLaunchHudPro_Click" />
+                        </StackPanel>
+                        <StackPanel x:Name="AutoSavedTripsPanel" Margin="0,0,0,12" />
+
+                        <!-- LUMIA 1020 BLUETOOTH BRIDGE PRO DIAGNOSTICS -->
+                        <TextBlock Text="LUMIA 1020 BLUETOOTH BRIDGE PRO" FontSize="12" FontWeight="SemiBold" Foreground="#1BA1E2" Margin="0,2,0,4" />
+                        <TextBlock x:Name="AutoBtBridgeStatusText" Text="Airplane Mode safe SPP relay ready" FontSize="12" Foreground="#9CA3AF" TextWrapping="Wrap" Margin="0,0,0,6" />
+                        <Button Content="Ping / Reconnect BT Bridge" Padding="12,7" Margin="0,0,0,10" Background="#262D38" Foreground="#49D1C5" BorderBrush="#49D1C5" BorderThickness="1" FontSize="12" Click="AutoBtBridgePing_Click" />
 
                         <!-- Uniform WP8.1 Settings Toggle #2: Auto-park on BT disconnect -->
                         <Grid Margin="0,4,0,8">

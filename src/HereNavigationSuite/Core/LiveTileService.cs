@@ -149,6 +149,54 @@ namespace HereNavigationSuite.Core
             }
         }
 
+        public static void UpdateParkedCarTile(string address, string savedTime)
+        {
+            try
+            {
+                string safeAddr = EscapeXml(string.IsNullOrWhiteSpace(address) ? "Saved GPS Pin" : address);
+                string safeTime = EscapeXml("Parked " + (string.IsNullOrWhiteSpace(savedTime) ? DateTime.Now.ToString("H:mm") : savedTime));
+                string xml =
+                    "<tile><visual branding=\"name\" displayName=\"Parked Car\">" +
+                    "<binding template=\"TileMedium\"><text hint-style=\"caption\" hint-wrap=\"true\">" + safeAddr + "</text><text hint-style=\"captionSubtle\">" + safeTime + "</text></binding>" +
+                    "<binding template=\"TileWide\"><text hint-style=\"subtitle\" hint-wrap=\"true\">Parked Car</text><text hint-style=\"caption\" hint-wrap=\"true\">" + safeAddr + "</text><text hint-style=\"captionSubtle\">" + safeTime + "</text></binding>" +
+                    "<binding template=\"TileLarge\"><text hint-style=\"title\">Parked Car</text><text hint-style=\"body\" hint-wrap=\"true\">" + safeAddr + "</text><text hint-style=\"captionSubtle\">" + safeTime + "</text></binding>" +
+                    "</visual></tile>";
+                var updater = TileUpdateManager.CreateTileUpdaterForApplication();
+                var doc = new XmlDocument();
+                doc.LoadXml(xml);
+                updater.Update(new TileNotification(doc) { Tag = "parked_car" });
+                DiagLog.Info("TILE", "Updated Parked Car live tile -> " + address);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("TILE", "Parked Car live tile skipped: " + ex.Message);
+            }
+        }
+
+        public static void UpdateTripSummaryTile(string tripTitle, double distKm, double avgKmh, int minutes)
+        {
+            try
+            {
+                string safeTitle = EscapeXml(string.IsNullOrWhiteSpace(tripTitle) ? "Last GPX Trip" : tripTitle);
+                string safeStats = EscapeXml(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:F2} km • {1} min • avg {2:F0} km/h", distKm, minutes, avgKmh));
+                string xml =
+                    "<tile><visual branding=\"name\" displayName=\"HERE Trip\">" +
+                    "<binding template=\"TileMedium\"><text hint-style=\"caption\" hint-wrap=\"true\">" + safeTitle + "</text><text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeStats + "</text></binding>" +
+                    "<binding template=\"TileWide\"><text hint-style=\"subtitle\" hint-wrap=\"true\">" + safeTitle + "</text><text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + safeStats + "</text></binding>" +
+                    "<binding template=\"TileLarge\"><text hint-style=\"title\" hint-wrap=\"true\">" + safeTitle + "</text><text hint-style=\"bodySubtle\" hint-wrap=\"true\">" + safeStats + "</text></binding>" +
+                    "</visual></tile>";
+                var updater = TileUpdateManager.CreateTileUpdaterForApplication();
+                var doc = new XmlDocument();
+                doc.LoadXml(xml);
+                updater.Update(new TileNotification(doc) { Tag = "trip_summary" });
+                DiagLog.Info("TILE", "Updated Trip Summary live tile -> " + safeStats);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("TILE", "Trip Summary live tile skipped: " + ex.Message);
+            }
+        }
+
         private static string EscapeXml(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";

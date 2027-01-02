@@ -57,6 +57,50 @@ namespace HereNavigationSuite.Services
             }
         }
 
+        public static int PacketCount { get; private set; }
+        public static string LastRelayStatus { get; private set; }
+
+        public static async Task<string> SendBridgePingAsync()
+        {
+            if (!IsConnected || _writer == null || _reader == null)
+            {
+                if (AppSettings.BtBridgeAutoReconnect)
+                {
+                    string rc = await ConnectAsync();
+                    if (!IsConnected) return rc;
+                }
+                else
+                {
+                    return "Bluetooth Bridge not connected.";
+                }
+            }
+            try
+            {
+                _writer.WriteString("PING\n");
+                await _writer.StoreAsync();
+                PacketCount++;
+                Task<uint> loadTask = _reader.LoadAsync(128).AsTask();
+                Task done = await Task.WhenAny(loadTask, Task.Delay(1500));
+                if (done == loadTask)
+                {
+                    uint n = await loadTask;
+                    string reply = n > 0 ? _reader.ReadString(n).Trim() : "OK";
+                    LastRelayStatus = "Bridge OK (" + PacketCount + " pkts • " + reply + ")";
+                    DiagLog.Info("BT-BRIDGE", LastRelayStatus);
+                    return LastRelayStatus;
+                }
+                LastRelayStatus = "Ping sent (" + PacketCount + " pkts • awaiting companion reply)";
+                DiagLog.Warn("BT-BRIDGE", LastRelayStatus);
+                return LastRelayStatus;
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("BT-BRIDGE", "Bridge ping failed: " + ex.Message);
+                Disconnect();
+                return "Bridge link lost: " + ex.Message;
+            }
+        }
+
         public static void Disconnect()
         {
             IsConnected = false;

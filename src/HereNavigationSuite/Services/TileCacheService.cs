@@ -29,6 +29,19 @@ namespace HereNavigationSuite.Services
             return c;
         }
 
+        public static void TrimMemoryCache()
+        {
+            int before = MemCache.Count;
+            int target = Math.Max(8, before / 2);
+            while (MemLru.Count > target)
+            {
+                string oldest = MemLru.First.Value;
+                MemLru.RemoveFirst();
+                MemCache.Remove(oldest);
+            }
+            DiagLog.Info("RAM", "TrimMemoryCache evicted " + (before - MemCache.Count) + " tiles (" + MemCache.Count + " retained).");
+        }
+
         public static void ResetProviderFailures()
         {
             FailedProvidersThisSession.Clear();
@@ -215,7 +228,7 @@ namespace HereNavigationSuite.Services
             {
                 byte[] bytes = await Http.GetByteArrayAsync(url);
                 if (bytes == null || bytes.Length < 64) return null;
-                var bmp = new BitmapImage();
+                var bmp = new BitmapImage { DecodePixelWidth = 256 };
                 using (var ras = new InMemoryRandomAccessStream())
                 {
                     await ras.WriteAsync(bytes.AsBuffer());
@@ -315,7 +328,7 @@ namespace HereNavigationSuite.Services
                 }
                 else
                 {
-                    var bmp = new BitmapImage();
+                    var bmp = new BitmapImage { DecodePixelWidth = 256 };
                     using (var ras = new InMemoryRandomAccessStream())
                     {
                         await ras.WriteAsync(pngBytes.AsBuffer());

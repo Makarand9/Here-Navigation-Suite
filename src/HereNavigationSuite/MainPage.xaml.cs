@@ -22,6 +22,7 @@ using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
+using Windows.UI.Xaml.Media.Animation;
 using Windows.UI.Xaml.Shapes;
 using HereNavigationSuite.Core;
 using HereNavigationSuite.Services;
@@ -149,6 +150,7 @@ namespace HereNavigationSuite
                 SystemNavigationManager.GetForCurrentView().BackRequested += OnBackRequested;
                 GpsEngine.FixUpdated += OnGpsFixUpdated;
                 GpsEngine.CompassHeadingUpdated += OnCompassHeadingUpdated;
+                MemoryAndBatteryGuard.MemoryPressureTriggered += () => TileCacheService.TrimMemoryCache();
                 _uiReady = true;
 
                 ApplyViewportClips();
@@ -275,6 +277,9 @@ namespace HereNavigationSuite
             if (TransitViewRoot != null) TransitViewRoot.Visibility = view == "transit" ? Visibility.Visible : Visibility.Collapsed;
             if (ExploreViewRoot != null) ExploreViewRoot.Visibility = view == "explore" ? Visibility.Visible : Visibility.Collapsed;
             if (AutoViewRoot != null) AutoViewRoot.Visibility = view == "auto" ? Visibility.Visible : Visibility.Collapsed;
+            bool highGps = (view == "drive" || view == "map" || (view == "auto" && GpxTripService.IsRecording));
+            bool useCompass = (view == "drive" || view == "map");
+            GpsEngine.SetPowerProfile(highGps, useCompass);
 
             if (view == "map")
             {
@@ -871,6 +876,34 @@ namespace HereNavigationSuite
             var neededOv = new HashSet<string>();
             var tasks = new List<Task>();
 
+            // Smooth Zoom Compositing: immediately re-project any existing tiles from a previous zoom level
+            // to match the exact new zoom geometry underneath (ZIndex=0) so there is ZERO snap-back or flash!
+            string sigPrefix = styleSig + "_";
+            foreach (var kv in basePool)
+            {
+                if (!kv.Key.StartsWith(sigPrefix)) continue;
+                string tail = kv.Key.Substring(sigPrefix.Length);
+                string[] parts = tail.Split('_');
+                int oldZ, oldTx, oldTy;
+                if (parts.Length == 3
+                    && int.TryParse(parts[0], out oldZ)
+                    && int.TryParse(parts[1], out oldTx)
+                    && int.TryParse(parts[2], out oldTy)
+                    && oldZ != z)
+                {
+                    double zScale = Math.Pow(2.0, z - oldZ);
+                    double scaledSize = 256.0 * zScale;
+                    if (scaledSize >= 16.0 && scaledSize <= 4096.0)
+                    {
+                        kv.Value.Width = scaledSize + 1.0;
+                        kv.Value.Height = scaledSize + 1.0;
+                        Canvas.SetLeft(kv.Value, oldTx * scaledSize - originX);
+                        Canvas.SetTop(kv.Value, oldTy * scaledSize - originY);
+                        Canvas.SetZIndex(kv.Value, 0);
+                    }
+                }
+            }
+
             for (int ty = minTy; ty <= maxTy; ty++)
             {
                 if (ty < 0 || ty > maxTile) continue;
@@ -886,8 +919,11 @@ namespace HereNavigationSuite
                     Image img;
                     if (basePool.TryGetValue(baseKey, out img))
                     {
+                        img.Width = 257;
+                        img.Height = 257;
                         Canvas.SetLeft(img, left);
                         Canvas.SetTop(img, top);
+                        Canvas.SetZIndex(img, 5);
                         if (img.Source == null)
                         {
                             ImageSource c = TileCacheService.TryGetMemoryTile(z, wrappedX, ty, style);
@@ -900,6 +936,7 @@ namespace HereNavigationSuite
                         img = new Image { Width = 257, Height = 257, Stretch = Stretch.Fill };
                         Canvas.SetLeft(img, left);
                         Canvas.SetTop(img, top);
+                        Canvas.SetZIndex(img, 5);
                         baseCanvas.Children.Add(img);
                         basePool[baseKey] = img;
 
@@ -1054,6 +1091,10 @@ namespace HereNavigationSuite
         {
             MapRouteCanvas.Children.Clear();
             MapMarkerCanvas.Children.Clear();
+            if (_activeGpxTrackPoints != null && _activeGpxTrackPoints.Count >= 2)
+            {
+                DrawClippedRoute(MapRouteCanvas, _activeGpxTrackPoints, _mapLat, _mapLon, _mapZoom, w, h, 0.50, false);
+            }
 
             // Draw alternative routes underneath, then selected active route on top (Liang-Barsky clipped!)
             if (_candidateRoutes != null && _candidateRoutes.Count > 0)
@@ -1163,50 +1204,8 @@ namespace HereNavigationSuite
             int seq = ++_driveRenderSeq;
             PositionDriveChevron();
 
-            DriveRouteCanvas.Width = w;
-            DriveRouteCanvas.Height = h;
             DriveRouteCanvas.Children.Clear();
-            if (_activeRoute != null && _activeRoute.Success && _activeRoute.PolylinePoints.Count >= 2)
-            {
-                // Dashed sky-blue approach connector if GPS is >15m from snapped route start (never invisible route!)
-                double[] firstPt = _activeRoute.PolylinePoints[0];
-                if (firstPt != null && firstPt.Length >= 2)
-                {
-                    double startGapM = HaversineMeters(_driveLat, _driveLon, firstPt[0], firstPt[1]);
-                    if (startGapM > 15.0 && startGapM < 5000.0)
-                    {
-                        Point pGps = LatLonToScreen(_driveLat, _driveLon, _driveLat, _driveLon, _driveZoom, w, h, 0.80);
-                        Point pStart = LatLonToScreen(firstPt[0], firstPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
-                        var dash = new DoubleCollection();
-                        dash.Add(4.0);
-                        dash.Add(3.0);
-                        DriveRouteCanvas.Children.Add(new Line
-                        {
-                            X1 = pGps.X, Y1 = pGps.Y, X2 = pStart.X, Y2 = pStart.Y,
-                            Stroke = new SolidColorBrush(Color.FromArgb(0xEE, 0x38, 0xB5, 0xE6)),
-                            StrokeThickness = 4.5,
-                            StrokeDashArray = dash
-                        });
-                    }
-                }
-
-                // Exact anchorYRatio = 0.80 matches DrivePlaneProjection.CenterOfRotationY & Chevron!
-                DrawClippedRoute(DriveRouteCanvas, _activeRoute.PolylinePoints, _driveLat, _driveLon, _driveZoom, w, h, 0.80, false);
-                DriveRouteCanvas.InvalidateMeasure();
-                DriveRouteCanvas.InvalidateArrange();
-                DiagLog.Info("DRIVE_ROUTE", "Drawn route children=" + DriveRouteCanvas.Children.Count + " 3D=" + AppSettings.Drive3DMode);
-
-                // Checkered finish flag at route destination
-                double[] lastPt = _activeRoute.PolylinePoints[_activeRoute.PolylinePoints.Count - 1];
-                if (lastPt != null && lastPt.Length >= 2)
-                {
-                    Point pEnd = LatLonToScreen(lastPt[0], lastPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80);
-                    if (pEnd.X >= -40 && pEnd.X <= w + 40 && pEnd.Y >= -40 && pEnd.Y <= h + 40)
-                    {
-                        DrawCheckeredFlag(DriveRouteCanvas, pEnd.X, pEnd.Y);
-                    }
-                }
-            }
+            RenderDriveRouteOverlay();
 
             await RenderTilesAsync(DriveTileCanvas, DriveOverlayTileCanvas, _driveLat, _driveLon, _driveZoom, w, h, 0.80, true, seq);
         }
@@ -1224,6 +1223,173 @@ namespace HereNavigationSuite
 
             Canvas.SetLeft(DriveChevronGroup, gp.X - 19.0);
             Canvas.SetTop(DriveChevronGroup, gp.Y - 28.0);
+        }
+
+        private Point ProjectDrivePoint(Point p, double w, double h, bool is3D)
+        {
+            double cx = w * 0.5;
+            double cy = h * 0.80;
+
+            // Match DriveLiveTransform (scale, rotation, translation around 0.5, 0.80)
+            double sc = DriveLiveTransform != null ? DriveLiveTransform.ScaleX : 1.0;
+            double rotDeg = DriveLiveTransform != null ? DriveLiveTransform.Rotation : 0.0;
+            double tx = DriveLiveTransform != null ? DriveLiveTransform.TranslateX : 0.0;
+            double ty = DriveLiveTransform != null ? DriveLiveTransform.TranslateY : 0.0;
+
+            double dx = (p.X - cx) * sc;
+            double dy = (p.Y - cy) * sc;
+            if (Math.Abs(rotDeg) > 0.05)
+            {
+                double rad = rotDeg * Math.PI / 180.0;
+                double c = Math.Cos(rad);
+                double s = Math.Sin(rad);
+                double rx = dx * c - dy * s;
+                double ry = dx * s + dy * c;
+                dx = rx;
+                dy = ry;
+            }
+            dx += tx;
+            dy += ty;
+
+            if (!is3D)
+            {
+                return new Point(cx + dx, cy + dy);
+            }
+
+            // Exact UWP PlaneProjection perspective matrix for RotationX = -42 deg around (0.5, 0.80), focal = 999
+            const double radX = -42.0 * Math.PI / 180.0;
+            double cosX = Math.Cos(radX);
+            double sinX = Math.Sin(radX);
+            double yRot = dy * cosX;
+            double zRot = dy * sinX;
+            const double focal = 999.0;
+            double denom = focal - zRot;
+            if (denom < 80.0) denom = 80.0;
+            double persp = focal / denom;
+            return new Point(cx + dx * persp, cy + yRot * persp);
+        }
+
+        private void RenderDriveRouteOverlay()
+        {
+            if (DriveRouteOverlay3D == null || DriveMapViewport == null) return;
+            double w = DriveMapViewport.ActualWidth;
+            double h = DriveMapViewport.ActualHeight;
+            if (w < 10 || h < 10) return;
+
+            DriveRouteOverlay3D.Width = w;
+            DriveRouteOverlay3D.Height = h;
+            DriveRouteOverlay3D.Children.Clear();
+
+            if (_activeRoute == null || !_activeRoute.Success || _activeRoute.PolylinePoints == null || _activeRoute.PolylinePoints.Count < 2)
+                return;
+
+            bool is3D = AppSettings.Drive3DMode;
+
+            // 1. Dashed sky-blue approach connector if GPS is >15m from snapped route start
+            double[] firstPt = _activeRoute.PolylinePoints[0];
+            if (firstPt != null && firstPt.Length >= 2)
+            {
+                double startGapM = HaversineMeters(_driveLat, _driveLon, firstPt[0], firstPt[1]);
+                if (startGapM > 15.0 && startGapM < 5000.0)
+                {
+                    Point pGps = ProjectDrivePoint(LatLonToScreen(_driveLat, _driveLon, _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                    Point pStart = ProjectDrivePoint(LatLonToScreen(firstPt[0], firstPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                    var dash = new DoubleCollection();
+                    dash.Add(4.0);
+                    dash.Add(3.0);
+                    DriveRouteOverlay3D.Children.Add(new Line
+                    {
+                        X1 = pGps.X, Y1 = pGps.Y, X2 = pStart.X, Y2 = pStart.Y,
+                        Stroke = new SolidColorBrush(Color.FromArgb(0xEE, 0x38, 0xB5, 0xE6)),
+                        StrokeThickness = 4.5,
+                        StrokeDashArray = dash
+                    });
+                }
+            }
+
+            // 2. Project & clip route segments directly onto flat 2D GPU Canvas (ZERO W10M DComp culling in 3D or 2D!)
+            double minX = -w * 0.5;
+            double maxX = w * 1.5;
+            double minY = -h * 0.5;
+            double maxY = h * 1.5;
+
+            var runs = new List<PointCollection>();
+            PointCollection currentRun = null;
+            Point prevPt = ProjectDrivePoint(LatLonToScreen(_activeRoute.PolylinePoints[0][0], _activeRoute.PolylinePoints[0][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+
+            for (int i = 1; i < _activeRoute.PolylinePoints.Count; i++)
+            {
+                Point nextPt = ProjectDrivePoint(LatLonToScreen(_activeRoute.PolylinePoints[i][0], _activeRoute.PolylinePoints[i][1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                double cx0, cy0, cx1, cy1;
+                if (ClipSegmentLiangBarsky(prevPt.X, prevPt.Y, nextPt.X, nextPt.Y, minX, minY, maxX, maxY, out cx0, out cy0, out cx1, out cy1))
+                {
+                    if (currentRun == null)
+                    {
+                        currentRun = new PointCollection();
+                        currentRun.Add(new Point(cx0, cy0));
+                        currentRun.Add(new Point(cx1, cy1));
+                        runs.Add(currentRun);
+                    }
+                    else
+                    {
+                        Point last = currentRun[currentRun.Count - 1];
+                        if (Math.Abs(last.X - cx0) > 2.5 || Math.Abs(last.Y - cy0) > 2.5)
+                        {
+                            currentRun = new PointCollection();
+                            currentRun.Add(new Point(cx0, cy0));
+                            currentRun.Add(new Point(cx1, cy1));
+                            runs.Add(currentRun);
+                        }
+                        else if (Math.Abs(last.X - cx1) >= 1.2 || Math.Abs(last.Y - cy1) >= 1.2)
+                        {
+                            currentRun.Add(new Point(cx1, cy1));
+                        }
+                    }
+                }
+                prevPt = nextPt;
+            }
+
+            var casingBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x0B, 0x2B, 0x5C));
+            var innerBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x29, 0xB6, 0xF6));
+            for (int r = 0; r < runs.Count; r++)
+            {
+                var ptsCol = runs[r];
+                if (ptsCol.Count < 2) continue;
+                var ptsCopy = new PointCollection();
+                for (int k = 0; k < ptsCol.Count; k++) ptsCopy.Add(ptsCol[k]);
+
+                DriveRouteOverlay3D.Children.Add(new Polyline
+                {
+                    Points = ptsCol,
+                    Stroke = casingBrush,
+                    StrokeThickness = is3D ? 11.5 : 10.0,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                });
+                DriveRouteOverlay3D.Children.Add(new Polyline
+                {
+                    Points = ptsCopy,
+                    Stroke = innerBrush,
+                    StrokeThickness = is3D ? 7.5 : 6.5,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                });
+            }
+
+            // 3. Checkered finish flag at route destination
+            double[] lastPt = _activeRoute.PolylinePoints[_activeRoute.PolylinePoints.Count - 1];
+            if (lastPt != null && lastPt.Length >= 2)
+            {
+                Point pEnd = ProjectDrivePoint(LatLonToScreen(lastPt[0], lastPt[1], _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                if (pEnd.X >= -40 && pEnd.X <= w + 40 && pEnd.Y >= -40 && pEnd.Y <= h + 40)
+                {
+                    DrawCheckeredFlag(DriveRouteOverlay3D, pEnd.X, pEnd.Y);
+                }
+            }
+
+            DiagLog.Info("DRIVE_ROUTE", "Drawn 2D-projected overlay children=" + DriveRouteOverlay3D.Children.Count + " 3D=" + is3D);
         }
 
         private void ApplyViewportClips()
@@ -1305,6 +1471,7 @@ namespace HereNavigationSuite
 
             Drive3DBtn.Background = new SolidColorBrush(is3D ? Color.FromArgb(0xFF, 0x12, 0x41, 0x91) : Color.FromArgb(0xFF, 0x14, 0x14, 0x14));
             Drive2DBtn.Background = new SolidColorBrush(!is3D ? Color.FromArgb(0xFF, 0x12, 0x41, 0x91) : Color.FromArgb(0xFF, 0x14, 0x14, 0x14));
+            RenderDriveRouteOverlay();
         }
 
         private async void MapViewport_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -1325,28 +1492,79 @@ namespace HereNavigationSuite
         // ALL 4 ZOOM METHODS ON BOTH MAP & DRIVE+ (z = 3..19!)
         // 1) +/- Buttons, 2) Two-Finger Pinch, 3) Double-Tap, 4) 1-Finger Tap & Swipe
         // =========================================================================
+        private bool _zoomAnimating = false;
+
+        private async Task AnimateSmoothZoomStepAsync(CompositeTransform xform, bool zoomIn)
+        {
+            if (xform == null || _zoomAnimating) return;
+            _zoomAnimating = true;
+            try
+            {
+                double target = zoomIn ? 2.0 : 0.5;
+                var sb = new Storyboard();
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var ax = new DoubleAnimation { From = 1.0, To = target, Duration = TimeSpan.FromMilliseconds(130), EasingFunction = ease };
+                var ay = new DoubleAnimation { From = 1.0, To = target, Duration = TimeSpan.FromMilliseconds(130), EasingFunction = ease };
+                Storyboard.SetTarget(ax, xform);
+                Storyboard.SetTargetProperty(ax, "ScaleX");
+                Storyboard.SetTarget(ay, xform);
+                Storyboard.SetTargetProperty(ay, "ScaleY");
+                sb.Children.Add(ax);
+                sb.Children.Add(ay);
+                var tcs = new TaskCompletionSource<bool>();
+                sb.Completed += (s, ev) => tcs.TrySetResult(true);
+                sb.Begin();
+                await tcs.Task;
+                sb.Stop();
+                xform.ScaleX = 1.0;
+                xform.ScaleY = 1.0;
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("ZOOM", "Anim fallback: " + ex.Message);
+                xform.ScaleX = 1.0;
+                xform.ScaleY = 1.0;
+            }
+            finally
+            {
+                _zoomAnimating = false;
+            }
+        }
+
         private async void MapZoomInBtn_Click(object sender, RoutedEventArgs e)
         {
             int nz = ClampZoom(_mapZoom + 1);
-            if (nz != _mapZoom) { _mapZoom = nz; await RenderMapAsync(); }
+            if (nz == _mapZoom || _zoomAnimating) return;
+            await AnimateSmoothZoomStepAsync(MapLiveTransform, true);
+            _mapZoom = nz;
+            await RenderMapAsync();
         }
 
         private async void MapZoomOutBtn_Click(object sender, RoutedEventArgs e)
         {
             int nz = ClampZoom(_mapZoom - 1);
-            if (nz != _mapZoom) { _mapZoom = nz; await RenderMapAsync(); }
+            if (nz == _mapZoom || _zoomAnimating) return;
+            await AnimateSmoothZoomStepAsync(MapLiveTransform, false);
+            _mapZoom = nz;
+            await RenderMapAsync();
         }
 
         private async void DriveZoomInBtn_Click(object sender, RoutedEventArgs e)
         {
             int nz = ClampZoom(_driveZoom + 1);
-            if (nz != _driveZoom) { _driveZoom = nz; await RenderDriveAsync(); }
+            if (nz == _driveZoom || _zoomAnimating) return;
+            await AnimateSmoothZoomStepAsync(DriveLiveTransform, true);
+            _driveZoom = nz;
+            await RenderDriveAsync();
         }
 
         private async void DriveZoomOutBtn_Click(object sender, RoutedEventArgs e)
         {
             int nz = ClampZoom(_driveZoom - 1);
-            if (nz != _driveZoom) { _driveZoom = nz; await RenderDriveAsync(); }
+            if (nz == _driveZoom || _zoomAnimating) return;
+            await AnimateSmoothZoomStepAsync(DriveLiveTransform, false);
+            _driveZoom = nz;
+            await RenderDriveAsync();
         }
 
         // --- MAP GESTURES (Pan + Pinch + Double-Tap + 1-Finger Tap-and-Swipe + Tap-to-Pin) ---
@@ -1706,6 +1924,7 @@ namespace HereNavigationSuite
                 DriveLiveTransform.TranslateX += dx;
                 DriveLiveTransform.TranslateY += dy;
             }
+            if (_activeRoute != null && _activeRoute.Success) RenderDriveRouteOverlay();
         }
 
         private async void DriveViewport_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
@@ -2529,6 +2748,7 @@ namespace HereNavigationSuite
 
                 BuildAlternativeRoutePills();
                 UpdateDriveHudAndTelemetry();
+                PreCacheRouteCorridorTilesAsync(_activeRoute.PolylinePoints);
 
                 if (launchDriveImmediately)
                 {
@@ -2716,7 +2936,7 @@ namespace HereNavigationSuite
             }
             if (DriveBatteryBadge != null)
             {
-                DriveBatteryBadge.Visibility = hasRoute ? Visibility.Collapsed : Visibility.Visible;
+                DriveBatteryBadge.Visibility = Visibility.Visible;
             }
 
             if (_activeRoute != null && _activeRoute.Success)
@@ -2828,6 +3048,8 @@ namespace HereNavigationSuite
         {
             if (fix == null) return;
             _lastGpsFix = fix;
+            if (GpxTripService.IsRecording) GpxTripService.RecordPoint(fix.Lat, fix.Lon, fix.SpeedKmh);
+            CheckAutoOffRouteRerouteAsync(fix);
 
             await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
             {
@@ -2988,6 +3210,7 @@ namespace HereNavigationSuite
             CloseAllDriveOverlays();
             _navActive = false;
             _activeRoute = null;
+            if (DriveRouteOverlay3D != null) DriveRouteOverlay3D.Children.Clear();
             LiveTileService.ClearToLogo();
             DriveTurnDistText.Text = "Ready";
             DriveLandDistText.Text = "Ready";
@@ -5501,18 +5724,19 @@ namespace HereNavigationSuite
         private async void ExploreCategory_Click(object sender, RoutedEventArgs e)
         {
             var btn = sender as Button;
-            string query = btn != null ? (btn.Tag as string) : "restaurant";
+            string cat = btn != null ? (btn.Tag as string) : "food";
             string label = btn != null && btn.Content != null ? btn.Content.ToString() : "Places";
             double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
             double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
 
-            if (ExploreResultsStatusText != null) ExploreResultsStatusText.Text = "Discovering " + label + " near you...";
+            if (ExploreResultsStatusText != null) ExploreResultsStatusText.Text = "Finding nearest " + label + "...";
             if (ExploreResultsStack != null) ExploreResultsStack.Children.Clear();
-            DiagLog.Info("EXPLORE", "Category tap: " + label + " (" + query + ")");
+            DiagLog.Info("EXPLORE", "Unified category tap: " + label + " (" + cat + ")");
 
             try
             {
-                var list = await HereApiService.SearchPlacesAsync(query, lat, lon);
+                var routePts = (_activeRoute != null && _activeRoute.Success) ? _activeRoute.PolylinePoints : null;
+                var list = await HereApiService.SearchAlongRouteAsync(cat, lat, lon, routePts);
                 if (ExploreResultsStack == null) return;
                 ExploreResultsStack.Children.Clear();
 
@@ -5792,139 +6016,24 @@ namespace HereNavigationSuite
         // 4-LEVEL HIERARCHICAL OFFLINE MAPS (CONTINENT -> COUNTRY -> STATE -> DISTRICT)
         // WITH PER-ROW DOWNLOAD TOGGLE AT EVERY LEVEL
         // =========================================================================
-        private sealed class OfflineRegionNode
-        {
-            public string Id;
-            public string Name;
-            public string Subtitle;
-            public double Lat;
-            public double Lon;
-            public List<OfflineRegionNode> Children = new List<OfflineRegionNode>();
-        }
-
         private List<OfflineRegionNode> _offlineRootContinents;
         private readonly Stack<OfflineRegionNode> _offlineNavStack = new Stack<OfflineRegionNode>();
-        private readonly HashSet<string> _downloadedRegionIds = new HashSet<string>();
+        private string _offlineSearchQuery = "";
         private string _activeDownloadRegionId = null;
+        private CancellationTokenSource _offlineRegionCts = null;
+        private readonly HashSet<string> _downloadedRegionIds = new HashSet<string>();
 
         private void EnsureOfflineHierarchyData()
         {
             if (_offlineRootContinents != null) return;
-            _offlineRootContinents = new List<OfflineRegionNode>();
+            _offlineRootContinents = OfflineWorldCatalog.GetWorldHierarchy();
+            DiagLog.Info("OFFLINE", "Loaded complete World Catalog: " + _offlineRootContinents.Count + " continents");
+        }
 
-            // ASIA -> India -> States -> Districts
-            var maharashtra = new OfflineRegionNode { Id = "in_mh", Name = "Maharashtra", Subtitle = "16 districts", Lat = 19.7515, Lon = 75.7139 };
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_jalgaon", Name = "Jalgaon", Subtitle = "Sakli, Yawal, Bhusawal, Jalgaon", Lat = 21.1700, Lon = 75.6900 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_pune", Name = "Pune", Subtitle = "Pune City, Pimpri-Chinchwad, Baramati", Lat = 18.5204, Lon = 73.8567 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_mumbai", Name = "Mumbai", Subtitle = "Mumbai City & Suburban", Lat = 19.0760, Lon = 72.8777 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_thane", Name = "Thane", Subtitle = "Thane, Kalyan, Navi Mumbai", Lat = 19.2183, Lon = 72.9781 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_nashik", Name = "Nashik", Subtitle = "Nashik, Malegaon, Igatpuri", Lat = 19.9975, Lon = 73.7898 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_nagpur", Name = "Nagpur", Subtitle = "Nagpur, Kamptee, Ramtek", Lat = 21.1458, Lon = 79.0882 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_aurangabad", Name = "Chhatrapati Sambhajinagar", Subtitle = "Aurangabad, Ajanta, Ellora", Lat = 19.8762, Lon = 75.3433 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_dhule", Name = "Dhule", Subtitle = "Dhule, Shirpur, Sakri", Lat = 20.9042, Lon = 74.7749 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_nandurbar", Name = "Nandurbar", Subtitle = "Nandurbar, Shahada, Navapur", Lat = 21.3700, Lon = 74.2400 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_buldhana", Name = "Buldhana", Subtitle = "Buldhana, Malkapur, Khamgaon", Lat = 20.5293, Lon = 76.1842 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_akola", Name = "Akola", Subtitle = "Akola, Akot, Murtizapur", Lat = 20.7002, Lon = 77.0082 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_amravati", Name = "Amravati", Subtitle = "Amravati, Achalpur, Chikhaldara", Lat = 20.9320, Lon = 77.7523 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_kolhapur", Name = "Kolhapur", Subtitle = "Kolhapur, Ichalkaranji", Lat = 16.7050, Lon = 74.2433 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_sangli", Name = "Sangli", Subtitle = "Sangli, Miraj, Islampur", Lat = 16.8524, Lon = 74.5815 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_satara", Name = "Satara", Subtitle = "Satara, Karad, Mahabaleshwar", Lat = 17.6805, Lon = 74.0183 });
-            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_solapur", Name = "Solapur", Subtitle = "Solapur, Pandharpur, Barshi", Lat = 17.6599, Lon = 75.9064 });
-
-            var gujarat = new OfflineRegionNode { Id = "in_gj", Name = "Gujarat", Subtitle = "5 districts", Lat = 22.2587, Lon = 71.1924 };
-            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_ahmedabad", Name = "Ahmedabad", Subtitle = "Ahmedabad, Gandhinagar", Lat = 23.0225, Lon = 72.5714 });
-            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_surat", Name = "Surat", Subtitle = "Surat, Navsari, Bardoli", Lat = 21.1702, Lon = 72.8311 });
-            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_vadodara", Name = "Vadodara", Subtitle = "Vadodara, Bharuch", Lat = 22.3072, Lon = 73.1812 });
-            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_rajkot", Name = "Rajkot", Subtitle = "Rajkot, Jamnagar", Lat = 22.3039, Lon = 70.8022 });
-            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_kutch", Name = "Kutch", Subtitle = "Bhuj, Gandhidham", Lat = 23.2420, Lon = 69.6669 });
-
-            var mp = new OfflineRegionNode { Id = "in_mp", Name = "Madhya Pradesh", Subtitle = "5 districts", Lat = 22.9734, Lon = 78.6569 };
-            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_burhanpur", Name = "Burhanpur", Subtitle = "Burhanpur, Nepanagar", Lat = 21.3100, Lon = 76.2300 });
-            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_indore", Name = "Indore", Subtitle = "Indore, Mhow, Pithampur", Lat = 22.7196, Lon = 75.8577 });
-            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_bhopal", Name = "Bhopal", Subtitle = "Bhopal, Sehore", Lat = 23.2599, Lon = 77.4126 });
-            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_ujjain", Name = "Ujjain", Subtitle = "Ujjain, Dewas", Lat = 23.1765, Lon = 75.7885 });
-            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_jabalpur", Name = "Jabalpur", Subtitle = "Jabalpur, Katni", Lat = 23.1815, Lon = 79.9864 });
-
-            var karnataka = new OfflineRegionNode { Id = "in_ka", Name = "Karnataka", Subtitle = "4 districts", Lat = 15.3173, Lon = 75.7139 };
-            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_bengaluru", Name = "Bengaluru Urban", Subtitle = "Bengaluru City & Airport", Lat = 12.9716, Lon = 77.5946 });
-            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_mysuru", Name = "Mysuru", Subtitle = "Mysuru, Mandya", Lat = 12.2958, Lon = 76.6394 });
-            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_belagavi", Name = "Belagavi", Subtitle = "Belagavi, Hubballi", Lat = 15.8497, Lon = 74.4977 });
-            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_mangaluru", Name = "Dakshina Kannada", Subtitle = "Mangaluru, Udupi", Lat = 12.9141, Lon = 74.8560 });
-
-            var delhi = new OfflineRegionNode { Id = "in_dl", Name = "Delhi NCR", Subtitle = "3 districts", Lat = 28.6139, Lon = 77.2090 };
-            delhi.Children.Add(new OfflineRegionNode { Id = "in_dl_new", Name = "New Delhi", Subtitle = "Central & South Delhi", Lat = 28.6139, Lon = 77.2090 });
-            delhi.Children.Add(new OfflineRegionNode { Id = "in_dl_gurugram", Name = "Gurugram", Subtitle = "Gurugram & Manesar", Lat = 28.4595, Lon = 77.0266 });
-            delhi.Children.Add(new OfflineRegionNode { Id = "in_dl_noida", Name = "Gautam Buddha Nagar", Subtitle = "Noida & Greater Noida", Lat = 28.5355, Lon = 77.3910 });
-
-            var goa = new OfflineRegionNode { Id = "in_ga", Name = "Goa", Subtitle = "2 districts", Lat = 15.2993, Lon = 74.1240 };
-            goa.Children.Add(new OfflineRegionNode { Id = "in_ga_north", Name = "North Goa", Subtitle = "Panaji, Mapusa, Calangute", Lat = 15.4909, Lon = 73.8278 });
-            goa.Children.Add(new OfflineRegionNode { Id = "in_ga_south", Name = "South Goa", Subtitle = "Margao, Vasco da Gama", Lat = 15.2832, Lon = 73.9862 });
-
-            var rajasthan = new OfflineRegionNode { Id = "in_rj", Name = "Rajasthan", Subtitle = "3 districts", Lat = 27.0238, Lon = 74.2179 };
-            rajasthan.Children.Add(new OfflineRegionNode { Id = "in_rj_jaipur", Name = "Jaipur", Subtitle = "Jaipur Metro", Lat = 26.9124, Lon = 75.7873 });
-            rajasthan.Children.Add(new OfflineRegionNode { Id = "in_rj_udaipur", Name = "Udaipur", Subtitle = "Udaipur & Mount Abu", Lat = 24.5854, Lon = 73.7125 });
-            rajasthan.Children.Add(new OfflineRegionNode { Id = "in_rj_jodhpur", Name = "Jodhpur", Subtitle = "Jodhpur", Lat = 26.2389, Lon = 73.0243 });
-
-            var tamilnadu = new OfflineRegionNode { Id = "in_tn", Name = "Tamil Nadu", Subtitle = "3 districts", Lat = 11.1271, Lon = 78.6569 };
-            tamilnadu.Children.Add(new OfflineRegionNode { Id = "in_tn_chennai", Name = "Chennai", Subtitle = "Chennai Metro", Lat = 13.0827, Lon = 80.2707 });
-            tamilnadu.Children.Add(new OfflineRegionNode { Id = "in_tn_coimbatore", Name = "Coimbatore", Subtitle = "Coimbatore", Lat = 11.0168, Lon = 76.9558 });
-            tamilnadu.Children.Add(new OfflineRegionNode { Id = "in_tn_madurai", Name = "Madurai", Subtitle = "Madurai", Lat = 9.9252, Lon = 78.1198 });
-
-            var india = new OfflineRegionNode { Id = "as_in", Name = "India", Subtitle = "8 states & UTs", Lat = 20.5937, Lon = 78.9629 };
-            india.Children.Add(maharashtra);
-            india.Children.Add(gujarat);
-            india.Children.Add(mp);
-            india.Children.Add(karnataka);
-            india.Children.Add(delhi);
-            india.Children.Add(goa);
-            india.Children.Add(rajasthan);
-            india.Children.Add(tamilnadu);
-
-            var uae = new OfflineRegionNode { Id = "as_ae", Name = "United Arab Emirates", Subtitle = "2 emirates", Lat = 25.2048, Lon = 55.2708 };
-            uae.Children.Add(new OfflineRegionNode { Id = "ae_dxb", Name = "Dubai", Subtitle = "Dubai Metro", Lat = 25.2048, Lon = 55.2708 });
-            uae.Children.Add(new OfflineRegionNode { Id = "ae_auh", Name = "Abu Dhabi", Subtitle = "Abu Dhabi", Lat = 24.4539, Lon = 54.3773 });
-
-            var japan = new OfflineRegionNode { Id = "as_jp", Name = "Japan", Subtitle = "2 prefectures", Lat = 35.6762, Lon = 139.6503 };
-            japan.Children.Add(new OfflineRegionNode { Id = "jp_tokyo", Name = "Tokyo", Subtitle = "Greater Tokyo", Lat = 35.6762, Lon = 139.6503 });
-            japan.Children.Add(new OfflineRegionNode { Id = "jp_osaka", Name = "Osaka", Subtitle = "Osaka & Kyoto", Lat = 34.6937, Lon = 135.5023 });
-
-            var asia = new OfflineRegionNode { Id = "c_asia", Name = "Asia", Subtitle = "3 countries", Lat = 22.0, Lon = 79.0 };
-            asia.Children.Add(india);
-            asia.Children.Add(uae);
-            asia.Children.Add(japan);
-
-            // EUROPE
-            var uk = new OfflineRegionNode { Id = "eu_uk", Name = "United Kingdom", Subtitle = "2 regions", Lat = 51.5074, Lon = -0.1278 };
-            uk.Children.Add(new OfflineRegionNode { Id = "uk_london", Name = "Greater London", Subtitle = "London", Lat = 51.5074, Lon = -0.1278 });
-            uk.Children.Add(new OfflineRegionNode { Id = "uk_manchester", Name = "Greater Manchester", Subtitle = "Manchester", Lat = 53.4808, Lon = -2.2426 });
-            var germany = new OfflineRegionNode { Id = "eu_de", Name = "Germany", Subtitle = "2 states", Lat = 52.5200, Lon = 13.4050 };
-            germany.Children.Add(new OfflineRegionNode { Id = "de_berlin", Name = "Berlin", Subtitle = "Berlin", Lat = 52.5200, Lon = 13.4050 });
-            germany.Children.Add(new OfflineRegionNode { Id = "de_bavaria", Name = "Bavaria", Subtitle = "Munich", Lat = 48.1351, Lon = 11.5820 });
-            var europe = new OfflineRegionNode { Id = "c_europe", Name = "Europe", Subtitle = "2 countries", Lat = 50.1109, Lon = 8.6821 };
-            europe.Children.Add(uk);
-            europe.Children.Add(germany);
-
-            // NORTH AMERICA
-            var usa = new OfflineRegionNode { Id = "na_us", Name = "United States", Subtitle = "2 states", Lat = 37.7749, Lon = -122.4194 };
-            usa.Children.Add(new OfflineRegionNode { Id = "us_ca", Name = "California", Subtitle = "San Francisco & LA", Lat = 37.7749, Lon = -122.4194 });
-            usa.Children.Add(new OfflineRegionNode { Id = "us_ny", Name = "New York", Subtitle = "New York City", Lat = 40.7128, Lon = -74.0060 });
-            var northAmerica = new OfflineRegionNode { Id = "c_na", Name = "North America", Subtitle = "1 country", Lat = 39.8283, Lon = -98.5795 };
-            northAmerica.Children.Add(usa);
-
-            // AFRICA, SOUTH AMERICA, OCEANIA
-            var africa = new OfflineRegionNode { Id = "c_africa", Name = "Africa", Subtitle = "1 country", Lat = -1.2921, Lon = 36.8219 };
-            africa.Children.Add(new OfflineRegionNode { Id = "af_za", Name = "South Africa", Subtitle = "Cape Town & Johannesburg", Lat = -33.9249, Lon = 18.4241 });
-            var southAmerica = new OfflineRegionNode { Id = "c_sa", Name = "South America", Subtitle = "1 country", Lat = -23.5505, Lon = -46.6333 };
-            southAmerica.Children.Add(new OfflineRegionNode { Id = "sa_br", Name = "Brazil", Subtitle = "Sao Paulo & Rio", Lat = -23.5505, Lon = -46.6333 });
-            var oceania = new OfflineRegionNode { Id = "c_oceania", Name = "Oceania", Subtitle = "1 country", Lat = -33.8688, Lon = 151.2093 };
-            oceania.Children.Add(new OfflineRegionNode { Id = "oc_au", Name = "Australia", Subtitle = "Sydney & Melbourne", Lat = -33.8688, Lon = 151.2093 });
-
-            _offlineRootContinents.Add(asia);
-            _offlineRootContinents.Add(europe);
-            _offlineRootContinents.Add(northAmerica);
-            _offlineRootContinents.Add(southAmerica);
-            _offlineRootContinents.Add(africa);
-            _offlineRootContinents.Add(oceania);
+        private void OfflineSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            _offlineSearchQuery = OfflineSearchBox != null ? (OfflineSearchBox.Text ?? "").Trim() : "";
+            RenderOfflineHierarchyLevel();
         }
 
         private void CollectLeafCenters(OfflineRegionNode node, List<double[]> centers)
@@ -5954,10 +6063,18 @@ namespace HereNavigationSuite
             OfflineHierarchyListStack.Children.Clear();
 
             List<OfflineRegionNode> items;
-            if (_offlineNavStack.Count == 0)
+            bool isSearchMode = !string.IsNullOrWhiteSpace(_offlineSearchQuery);
+            if (isSearchMode)
+            {
+                items = OfflineWorldCatalog.SearchAllNodes(_offlineSearchQuery, 45);
+                if (OfflineBreadcrumbText != null)
+                    OfflineBreadcrumbText.Text = "Search (" + items.Count + " matches)";
+                if (OfflineHierarchyBackBtn != null) OfflineHierarchyBackBtn.Visibility = Visibility.Collapsed;
+            }
+            else if (_offlineNavStack.Count == 0)
             {
                 items = _offlineRootContinents;
-                if (OfflineBreadcrumbText != null) OfflineBreadcrumbText.Text = "World (Continents)";
+                if (OfflineBreadcrumbText != null) OfflineBreadcrumbText.Text = "World (7 Continents)";
                 if (OfflineHierarchyBackBtn != null) OfflineHierarchyBackBtn.Visibility = Visibility.Collapsed;
             }
             else
@@ -6010,7 +6127,7 @@ namespace HereNavigationSuite
                 });
                 sp.Children.Add(new TextBlock
                 {
-                    Text = captured.Subtitle,
+                    Text = (isSearchMode && !string.IsNullOrEmpty(captured.PathLabel)) ? (captured.PathLabel + " · " + captured.Subtitle) : captured.Subtitle,
                     FontSize = 12,
                     Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x8E, 0x99, 0xA8))
                 });
@@ -6019,6 +6136,12 @@ namespace HereNavigationSuite
                 {
                     if (hasChildren)
                     {
+                        if (!string.IsNullOrWhiteSpace(_offlineSearchQuery))
+                        {
+                            _offlineSearchQuery = "";
+                            if (OfflineSearchBox != null) OfflineSearchBox.Text = "";
+                            _offlineNavStack.Clear();
+                        }
                         _offlineNavStack.Push(captured);
                         RenderOfflineHierarchyLevel();
                     }
@@ -6030,34 +6153,33 @@ namespace HereNavigationSuite
                 Grid.SetColumn(nameBtn, 0);
                 rowGrid.Children.Add(nameBtn);
 
-                bool toggleOn = isDownloaded || isDownloading;
-                var toggleGrid = new Grid { Width = 74, Height = 32 };
-                var trackBorder = new Border
+                // WP8.1 Circular Download Action Button (↓ Download -> ■ Stop -> ✓ Offline) — NOT an On/Off toggle switch
+                Color ringCol = isDownloading
+                    ? Color.FromArgb(0xFF, 0xFF, 0xD1, 0x66)
+                    : (isDownloaded ? Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5) : Colors.White);
+                Color bgCol = isDownloading
+                    ? Color.FromArgb(0xFF, 0x3A, 0x2A, 0x08)
+                    : (isDownloaded ? Color.FromArgb(0xFF, 0x0D, 0x2B, 0x29) : Color.FromArgb(0xFF, 0x12, 0x41, 0x91));
+                string glyph = isDownloading ? "\u25A0" : (isDownloaded ? "\u2713" : "\u2193");
+
+                var dlCircle = new Border
                 {
-                    Height = 24,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    BorderBrush = new SolidColorBrush(Colors.White),
-                    BorderThickness = new Thickness(2),
-                    Background = new SolidColorBrush(Colors.Black)
+                    Width = 38,
+                    Height = 38,
+                    CornerRadius = new CornerRadius(19),
+                    Background = new SolidColorBrush(bgCol),
+                    BorderBrush = new SolidColorBrush(ringCol),
+                    BorderThickness = new Thickness(1.8)
                 };
-                trackBorder.Child = new Rectangle
+                dlCircle.Child = new TextBlock
                 {
-                    Margin = new Thickness(2),
-                    Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x1B, 0xA1, 0xE2)),
-                    Visibility = toggleOn ? Visibility.Visible : Visibility.Collapsed
+                    Text = glyph,
+                    FontSize = isDownloading ? 14 : 18,
+                    FontWeight = Windows.UI.Text.FontWeights.Bold,
+                    Foreground = new SolidColorBrush(ringCol),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
                 };
-                var thumbBorder = new Border
-                {
-                    Width = 14,
-                    Height = 32,
-                    HorizontalAlignment = toggleOn ? HorizontalAlignment.Right : HorizontalAlignment.Left,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Background = new SolidColorBrush(Colors.White),
-                    BorderBrush = new SolidColorBrush(Colors.Black),
-                    BorderThickness = new Thickness(2)
-                };
-                toggleGrid.Children.Add(trackBorder);
-                toggleGrid.Children.Add(thumbBorder);
 
                 var dlBtn = new Button
                 {
@@ -6065,7 +6187,7 @@ namespace HereNavigationSuite
                     Padding = new Thickness(0),
                     Background = new SolidColorBrush(Colors.Transparent),
                     BorderThickness = new Thickness(0),
-                    Content = toggleGrid
+                    Content = dlCircle
                 };
                 dlBtn.Click += async (s2, e2) =>
                 {
@@ -6185,6 +6307,7 @@ namespace HereNavigationSuite
             }
             SyncAutoTogglesUi();
             RefreshAutoParkedCarUi();
+            RefreshAutoSavedTripsAsync();
             EnsureAutoTelemetryTimerRunning();
             UpdateAutoTelemetrySnapshotAsync();
         }
@@ -6220,6 +6343,11 @@ namespace HereNavigationSuite
             if (AutoParkBtToggleFill != null) AutoParkBtToggleFill.Visibility = autoParkOn ? Visibility.Visible : Visibility.Collapsed;
             if (AutoParkBtToggleThumb != null) AutoParkBtToggleThumb.HorizontalAlignment = autoParkOn ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             if (AutoParkBtStateText != null) AutoParkBtStateText.Text = autoParkOn ? "On (saves parked car GPS automatically)" : "Off (manual Park Car Here only)";
+
+            bool liveTileOn = AppSettings.AutoLiveTileCompanion;
+            if (AutoLiveTileToggleFill != null) AutoLiveTileToggleFill.Visibility = liveTileOn ? Visibility.Visible : Visibility.Collapsed;
+            if (AutoLiveTileToggleThumb != null) AutoLiveTileToggleThumb.HorizontalAlignment = liveTileOn ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (AutoLiveTileStateText != null) AutoLiveTileStateText.Text = liveTileOn ? "On (Parked Car & GPX Trip tiles)" : "Off (logo tile only)";
         }
 
         private void RefreshAutoParkedCarUi()
@@ -6320,6 +6448,23 @@ namespace HereNavigationSuite
                     AutoStatusSubText.Text = snap.IsLiveObd
                         ? ("ELM327 Live: " + (Obd2Elm327Service.ConnectedDeviceName ?? "OBD-II"))
                         : (AppSettings.AutoVirtualGpsTelemetry ? "Auto Companion • Virtual GPS Telemetry active" : "Auto Companion • Pair ELM327 to view live OBD-II");
+                }
+                if (HudObdStripText != null)
+                {
+                    HudObdStripText.Text = string.Format(CultureInfo.InvariantCulture,
+                        "RPM {0}  •  {1}  •  {2} Fuel  •  {3}",
+                        snap.Rpm > 0 ? snap.Rpm.ToString(CultureInfo.InvariantCulture) : "--",
+                        snap.CoolantC != 0 ? (snap.CoolantC.ToString(CultureInfo.InvariantCulture) + "°C") : "--°C",
+                        snap.FuelPercent >= 0 ? string.Format(CultureInfo.InvariantCulture, "{0:F0}%", snap.FuelPercent) : "--%",
+                        snap.BatteryVolts > 0.1 ? string.Format(CultureInfo.InvariantCulture, "{0:F1}V", snap.BatteryVolts) : "--V");
+                }
+                if (GpxTripService.IsRecording && AutoTripStatsText != null)
+                {
+                    TimeSpan dur = GpxTripService.ActiveDuration;
+                    AutoTripStatsText.Text = string.Format(CultureInfo.InvariantCulture,
+                        "REC • {0:F2} km • {1:D2}:{2:D2} • avg {3:F0} / max {4:F0} km/h ({5} pts)",
+                        GpxTripService.ActiveDistanceKm, (int)dur.TotalMinutes, dur.Seconds,
+                        GpxTripService.ActiveAvgSpeedKmh, GpxTripService.ActiveMaxSpeedKmh, GpxTripService.ActivePointCount);
                 }
                 RefreshAutoParkedCarUi();
             }
@@ -6518,6 +6663,7 @@ namespace HereNavigationSuite
             AppSettings.ParkedCarTimestamp = DateTime.Now.ToString("dd MMM, HH:mm", CultureInfo.InvariantCulture);
 
             DiagLog.Info("AUTO", "Saved parked car at " + addr + " (" + lat.ToString("F5", CultureInfo.InvariantCulture) + "," + lon.ToString("F5", CultureInfo.InvariantCulture) + ")");
+            if (AppSettings.AutoLiveTileCompanion) LiveTileService.UpdateParkedCarTile(addr, AppSettings.ParkedCarTimestamp);
             RefreshAutoParkedCarUi();
             ShowToastAsync("Parked car saved: " + addr);
         }
@@ -6642,6 +6788,340 @@ namespace HereNavigationSuite
             AppSettings.AutoParkOnBtDisconnect = !AppSettings.AutoParkOnBtDisconnect;
             DiagLog.Info("AUTO", "Auto-park on BT disconnect toggled -> " + AppSettings.AutoParkOnBtDisconnect);
             SyncAutoTogglesUi();
+        }
+
+
+        // =========================================================================
+        // MILESTONE 7: WINDSHIELD HUD PRO, GPX TRIP RECORDER & LUMIA 1020 BRIDGE PRO
+        // =========================================================================
+        private List<double[]> _activeGpxTrackPoints;
+
+        private void ApplyHudProStyle()
+        {
+            bool mirrored = AppSettings.HudMirrorEnabled;
+            if (HudMirrorScale != null) HudMirrorScale.ScaleX = mirrored ? -1.0 : 1.0;
+            if (HudMirrorBtn != null) HudMirrorBtn.Content = mirrored ? "Mirror: ON" : "Mirror: OFF";
+
+            int idx = ((AppSettings.HudThemeIndex % 4) + 4) % 4;
+            Color primary = Color.FromArgb(0xFF, 0x00, 0xE5, 0xFF);
+            Color speedCol = Color.FromArgb(0xFF, 0x00, 0xFF, 0x88);
+            string label = "Cyan";
+            if (idx == 1)
+            {
+                primary = Color.FromArgb(0xFF, 0x00, 0xFF, 0x88);
+                speedCol = Color.FromArgb(0xFF, 0x00, 0xFF, 0x88);
+                label = "Green";
+            }
+            else if (idx == 2)
+            {
+                primary = Color.FromArgb(0xFF, 0xFF, 0x9F, 0x0A);
+                speedCol = Color.FromArgb(0xFF, 0xFF, 0xD1, 0x66);
+                label = "Amber";
+            }
+            else if (idx == 3)
+            {
+                primary = Colors.White;
+                speedCol = Colors.White;
+                label = "White";
+            }
+
+            if (HudArrowText != null) HudArrowText.Foreground = new SolidColorBrush(primary);
+            if (HudSpeedText != null) HudSpeedText.Foreground = new SolidColorBrush(speedCol);
+            if (HudObdStripText != null) HudObdStripText.Foreground = new SolidColorBrush(primary);
+            if (HudThemeBtn != null) HudThemeBtn.Content = "Theme: " + label;
+        }
+
+        private void HudMirrorToggle_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.HudMirrorEnabled = !AppSettings.HudMirrorEnabled;
+            ApplyHudProStyle();
+            DiagLog.Info("HUD", "Windshield mirror toggled -> " + AppSettings.HudMirrorEnabled);
+        }
+
+        private void HudThemeCycle_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.HudThemeIndex = (AppSettings.HudThemeIndex + 1) % 4;
+            ApplyHudProStyle();
+            DiagLog.Info("HUD", "HUD Pro theme cycled -> " + AppSettings.HudThemeIndex);
+        }
+
+        private void HudExitBtn_Click(object sender, RoutedEventArgs e)
+        {
+            if (HudOverlay != null) HudOverlay.Visibility = Visibility.Collapsed;
+            DiagLog.Info("HUD", "Exited Windshield HUD Pro");
+        }
+
+        private void AutoLaunchHudPro_Click(object sender, RoutedEventArgs e)
+        {
+            SwitchActiveView("drive");
+            ApplyHudProStyle();
+            if (HudOverlay != null) HudOverlay.Visibility = Visibility.Visible;
+            EnsureAutoTelemetryTimerRunning();
+            UpdateAutoTelemetrySnapshotAsync();
+            DiagLog.Info("HUD", "Launched Windshield HUD Pro from HERE Auto");
+        }
+
+        private void AutoLiveTileToggle_Click(object sender, RoutedEventArgs e)
+        {
+            AppSettings.AutoLiveTileCompanion = !AppSettings.AutoLiveTileCompanion;
+            if (!AppSettings.AutoLiveTileCompanion)
+            {
+                LiveTileService.ClearToLogo();
+            }
+            else if (AppSettings.HasParkedCar)
+            {
+                LiveTileService.UpdateParkedCarTile(AppSettings.ParkedCarAddress, AppSettings.ParkedCarTimestamp);
+            }
+            SyncAutoTogglesUi();
+            DiagLog.Info("TILE", "Live Tile companion toggled -> " + AppSettings.AutoLiveTileCompanion);
+        }
+
+        private async void AutoGpxRecordToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (!GpxTripService.IsRecording)
+            {
+                GpxTripService.StartRecording();
+                if (_lastGpsFix != null) GpxTripService.RecordPoint(_lastGpsFix.Lat, _lastGpsFix.Lon, _lastGpsFix.SpeedKmh);
+                if (AutoGpxRecordBtn != null)
+                {
+                    AutoGpxRecordBtn.Content = "Stop & Save";
+                    AutoGpxRecordBtn.Background = new SolidColorBrush(Color.FromArgb(0xFF, 0xB8, 0x0F, 0x0A));
+                }
+                if (AutoTripStatsText != null) AutoTripStatsText.Text = "REC • 0.00 km • Recording GPS points...";
+                EnsureAutoTelemetryTimerRunning();
+                ShowToastAsync("GPX trip recording started.");
+            }
+            else
+            {
+                SavedGpxTripInfo saved = await GpxTripService.StopAndSaveAsync();
+                if (AutoGpxRecordBtn != null)
+                {
+                    AutoGpxRecordBtn.Content = "Start Trip";
+                    AutoGpxRecordBtn.Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x2E, 0x7D, 0x32));
+                }
+                if (AutoTripStatsText != null)
+                {
+                    AutoTripStatsText.Text = saved != null
+                        ? ("Saved " + saved.FileName + " (" + saved.DistanceKm.ToString("F2", CultureInfo.InvariantCulture) + " km, " + saved.PointCount + " pts)")
+                        : "Trip stopped.";
+                }
+                await RefreshAutoSavedTripsAsync();
+                ShowToastAsync(saved != null ? ("Saved GPX trip: " + saved.DisplayTitle) : "Trip stopped.");
+            }
+        }
+
+        private async void AutoGpxImport_Click(object sender, RoutedEventArgs e)
+        {
+            Tuple<string, List<double[]>> imported = await GpxTripService.ImportGpxFromPickerAsync();
+            if (imported == null || imported.Item2 == null || imported.Item2.Count < 2)
+            {
+                ShowToastAsync("No valid GPX track imported.");
+                return;
+            }
+            _activeGpxTrackPoints = imported.Item2;
+            _mapLat = _activeGpxTrackPoints[0][0];
+            _mapLon = _activeGpxTrackPoints[0][1];
+            if (_mapZoom < 14) _mapZoom = 14;
+            await RefreshAutoSavedTripsAsync();
+            SwitchActiveView("map");
+            await RenderMapAsync();
+            ShowToastAsync("Imported GPX: " + imported.Item1 + " (" + _activeGpxTrackPoints.Count + " pts)");
+        }
+
+        private async Task RefreshAutoSavedTripsAsync()
+        {
+            if (AutoSavedTripsPanel == null) return;
+            AutoSavedTripsPanel.Children.Clear();
+            List<SavedGpxTripInfo> trips = await GpxTripService.ListSavedTripsAsync();
+            if (trips == null || trips.Count == 0)
+            {
+                AutoSavedTripsPanel.Children.Add(new TextBlock
+                {
+                    Text = "No saved GPX trips yet. Tap 'Start Trip' or 'Import .GPX'.",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x8C, 0x96, 0xA5)),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                return;
+            }
+
+            foreach (SavedGpxTripInfo trip in trips)
+            {
+                SavedGpxTripInfo captured = trip;
+                var card = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x14, 0x18, 0x20)),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x26, 0x2D, 0x38)),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                var sp = new StackPanel();
+                sp.Children.Add(new TextBlock
+                {
+                    Text = trip.DisplayTitle + "  •  " + trip.DistanceKm.ToString("F2", CultureInfo.InvariantCulture) + " km (" + trip.PointCount + " pts)",
+                    Foreground = new SolidColorBrush(Colors.White),
+                    FontSize = 13,
+                    FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                });
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+                var mapBtn = new Button
+                {
+                    Content = "Show on Map",
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5)),
+                    Foreground = new SolidColorBrush(Colors.Black),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 12,
+                    FontWeight = Windows.UI.Text.FontWeights.SemiBold
+                };
+                mapBtn.Click += async (s2, e2) =>
+                {
+                    List<double[]> pts = await GpxTripService.LoadSavedTripPointsAsync(captured.FileName);
+                    if (pts != null && pts.Count >= 2)
+                    {
+                        _activeGpxTrackPoints = pts;
+                        _mapLat = pts[0][0];
+                        _mapLon = pts[0][1];
+                        if (_mapZoom < 14) _mapZoom = 14;
+                        SwitchActiveView("map");
+                        await RenderMapAsync();
+                        ShowToastAsync("Showing GPX track: " + captured.DisplayTitle);
+                    }
+                };
+                var expBtn = new Button
+                {
+                    Content = "Export",
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x12, 0x41, 0x91)),
+                    Foreground = new SolidColorBrush(Colors.White),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 12
+                };
+                expBtn.Click += async (s2, e2) =>
+                {
+                    string resMsg = await GpxTripService.ExportTripWithPickerAsync(captured.FileName);
+                    ShowToastAsync(resMsg);
+                };
+                var delBtn = new Button
+                {
+                    Content = "Delete",
+                    Padding = new Thickness(10, 4, 10, 4),
+                    Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x26, 0x2D, 0x38)),
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0xF8, 0x71, 0x71)),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 12
+                };
+                delBtn.Click += async (s2, e2) =>
+                {
+                    await GpxTripService.DeleteSavedTripAsync(captured.FileName);
+                    await RefreshAutoSavedTripsAsync();
+                };
+                row.Children.Add(mapBtn);
+                row.Children.Add(expBtn);
+                row.Children.Add(delBtn);
+                sp.Children.Add(row);
+                card.Child = sp;
+                AutoSavedTripsPanel.Children.Add(card);
+            }
+        }
+
+        private async void AutoBtBridgePing_Click(object sender, RoutedEventArgs e)
+        {
+            if (AutoBtBridgeStatusText != null) AutoBtBridgeStatusText.Text = "Pinging Lumia 1020 Bluetooth Bridge SPP...";
+            string status = await BluetoothBridgeService.SendBridgePingAsync();
+            if (AutoBtBridgeStatusText != null) AutoBtBridgeStatusText.Text = status;
+        }
+
+
+        // =========================================================================
+        // AUTO OFF-ROUTE REROUTING + ROUTE-CORRIDOR TILE PRE-CACHING (ZERO BLOAT)
+        // =========================================================================
+        private int _offRouteConsecutiveHits = 0;
+        private DateTime _lastAutoRerouteUtc = DateTime.MinValue;
+
+        private async void CheckAutoOffRouteRerouteAsync(GpsFix fix)
+        {
+            if (fix == null || _activeView != "drive" || _activeRoute == null || !_activeRoute.Success || _selectedPlace == null)
+            {
+                _offRouteConsecutiveHits = 0;
+                return;
+            }
+            if (_activeRoute.PolylinePoints == null || _activeRoute.PolylinePoints.Count < 2) return;
+            if ((DateTime.UtcNow - _lastAutoRerouteUtc).TotalSeconds < 15.0) return;
+
+            double minDistM = double.MaxValue;
+            int step = Math.Max(1, _activeRoute.PolylinePoints.Count / 180);
+            for (int i = 0; i < _activeRoute.PolylinePoints.Count; i += step)
+            {
+                double[] pt = _activeRoute.PolylinePoints[i];
+                if (pt == null || pt.Length < 2) continue;
+                double dm = HereApiService.HaversineKm(fix.Lat, fix.Lon, pt[0], pt[1]) * 1000.0;
+                if (dm < minDistM) minDistM = dm;
+            }
+
+            if (minDistM > 50.0)
+            {
+                _offRouteConsecutiveHits++;
+                if (_offRouteConsecutiveHits >= 3)
+                {
+                    _offRouteConsecutiveHits = 0;
+                    _lastAutoRerouteUtc = DateTime.UtcNow;
+                    DiagLog.Info("ROUTE", "Off-route detected (" + Math.Round(minDistM) + " m) -> auto-recalculating");
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+                    {
+                        if (AppSettings.VoiceGuidanceEnabled)
+                        {
+                            VoiceTtsService.SpeakAsync("Recalculating route");
+                        }
+                        await CalculateAndPreviewRoutesAsync(true);
+                    });
+                }
+            }
+            else
+            {
+                _offRouteConsecutiveHits = 0;
+            }
+        }
+
+        private void PreCacheRouteCorridorTilesAsync(List<double[]> poly)
+        {
+            if (poly == null || poly.Count < 2 || AppSettings.UseAppOffline) return;
+            Task.Run(async () =>
+            {
+                try
+                {
+                    int cached = 0;
+                    int stride = Math.Max(1, poly.Count / 24);
+                    var seenTiles = new HashSet<string>();
+                    for (int i = 0; i < poly.Count && cached < 36; i += stride)
+                    {
+                        double[] pt = poly[i];
+                        if (pt == null || pt.Length < 2) continue;
+                        for (int z = 13; z <= 14; z++)
+                        {
+                            int n = 1 << z;
+                            int tx = (int)Math.Floor((pt[1] + 180.0) / 360.0 * n);
+                            double rad = pt[0] * Math.PI / 180.0;
+                            int ty = (int)Math.Floor((1.0 - Math.Log(Math.Tan(rad) + 1.0 / Math.Cos(rad)) / Math.PI) / 2.0 * n);
+                            string key = z + "/" + tx + "/" + ty;
+                            if (seenTiles.Add(key))
+                            {
+                                await TileCacheService.GetRawTileBytesAsync(z, tx, ty, AppSettings.MapStyle, false);
+                                cached++;
+                            }
+                        }
+                    }
+                    DiagLog.Info("OFFLINE", "Route-corridor pre-cache finished (" + cached + " tiles Z13-Z14)");
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("OFFLINE", "Route-corridor pre-cache warning: " + ex.Message);
+                }
+            });
         }
 
 }

@@ -62,6 +62,8 @@
     <Compile Include="Services\GpsEngine.cs" />
     <Compile Include="Services\VoiceTtsService.cs" />
     <Compile Include="Services\Obd2Elm327Service.cs" />
+    <Compile Include="Services\GpxTripService.cs" />
+    <Compile Include="Services\OfflineWorldCatalog.cs" />
   </ItemGroup>
   <ItemGroup>
     <AppxManifest Include="Package.appxmanifest">

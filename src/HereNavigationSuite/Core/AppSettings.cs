@@ -211,6 +211,10 @@ namespace HereNavigationSuite.Core
         public static bool AutoVirtualGpsTelemetry { get { return GetBool("AutoVirtualGpsTelemetry", true); } set { Local.Values["AutoVirtualGpsTelemetry"] = value; } }
         public static bool AutoParkOnBtDisconnect { get { return GetBool("AutoParkOnBtDisconnect", true); } set { Local.Values["AutoParkOnBtDisconnect"] = value; } }
         public static string AutoLastObdDeviceName { get { return GetString("AutoLastObdDeviceName", ""); } set { Local.Values["AutoLastObdDeviceName"] = value ?? ""; } }
+        public static bool AutoLiveTileCompanion { get { return GetBool("AutoLiveTileCompanion", true); } set { Local.Values["AutoLiveTileCompanion"] = value; } }
+        public static bool HudMirrorEnabled { get { return GetBool("HudMirrorEnabled", true); } set { Local.Values["HudMirrorEnabled"] = value; } }
+        public static int HudThemeIndex { get { return GetInt("HudThemeIndex", 0); } set { Local.Values["HudThemeIndex"] = value; } }
+        public static bool BtBridgeAutoReconnect { get { return GetBool("BtBridgeAutoReconnect", true); } set { Local.Values["BtBridgeAutoReconnect"] = value; } }
 
         public static string CommuteHomeAddress { get { return GetString("CommuteHomeAddress", "Home"); } set { Local.Values["CommuteHomeAddress"] = value ?? "Home"; } }
         public static string CommuteWorkAddress { get { return GetString("CommuteWorkAddress", "Work"); } set { Local.Values["CommuteWorkAddress"] = value ?? "Work"; } }

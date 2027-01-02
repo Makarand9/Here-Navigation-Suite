@@ -10,6 +10,7 @@ namespace HereNavigationSuite.Core
         public const ulong MinFreeStorageBytes = 500UL * 1024UL * 1024UL; // 500 MB safety floor
         public static bool IsLowMemoryPressure { get; private set; }
         public static int RecommendedInMemoryTileCap { get; private set; }
+        public static event Action MemoryPressureTriggered;
 
         public static void Initialize()
         {
@@ -37,6 +38,8 @@ namespace HereNavigationSuite.Core
                     {
                         IsLowMemoryPressure = true;
                         DiagLog.Warn("RAM", "High memory pressure (" + level + ") — trimming tile cache.");
+                        Action cb = MemoryPressureTriggered;
+                        if (cb != null) cb();
                     }
                 };
                 MemoryManager.AppMemoryUsageDecreased += (s, e) =>

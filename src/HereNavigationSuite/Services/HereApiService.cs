@@ -198,12 +198,86 @@ namespace HereNavigationSuite.Services
             target.Add(candidate);
         }
 
+        private static PlaceResult TryParseOfflineCoordOrPlusCode(string q, double biasLat, double biasLon)
+        {
+            if (string.IsNullOrWhiteSpace(q)) return null;
+            string s = q.Trim();
+
+            // 1. Raw "lat, lon" or "lat lon" coordinates (100% offline)
+            string[] parts = s.Split(new char[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2)
+            {
+                double lat, lon;
+                if (double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out lat) &&
+                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out lon) &&
+                    lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0)
+                {
+                    return new PlaceResult
+                    {
+                        Title = string.Format(CultureInfo.InvariantCulture, "{0:F5}, {1:F5}", lat, lon),
+                        Address = "Direct GPS Coordinates (Offline)",
+                        Lat = lat,
+                        Lon = lon,
+                        Category = "Coordinates"
+                    };
+                }
+            }
+
+            // 2. Full Google Plus Code (Open Location Code, e.g. 7JFQ3X52+8W) — 100% offline math
+            string up = s.ToUpperInvariant();
+            int plusIdx = up.IndexOf('+');
+            if (plusIdx == 8 && up.Length >= 9 && up.Length <= 12)
+            {
+                const string alphabet = "23456789CFGHJMPQRVWX";
+                string clean = up.Replace("+", "");
+                double latVal = 0.0, lonVal = 0.0;
+                double[] pairRes = new double[] { 20.0, 1.0, 0.05, 0.0025, 0.000125 };
+                int pairs = Math.Min(clean.Length / 2, pairRes.Length);
+                bool valid = true;
+                for (int i = 0; i < pairs; i++)
+                {
+                    int cLat = alphabet.IndexOf(clean[i * 2]);
+                    int cLon = alphabet.IndexOf(clean[i * 2 + 1]);
+                    if (cLat < 0 || cLon < 0) { valid = false; break; }
+                    latVal += cLat * pairRes[i];
+                    lonVal += cLon * pairRes[i];
+                }
+                if (valid && pairs >= 4)
+                {
+                    double res = pairRes[pairs - 1];
+                    double decLat = (latVal - 90.0) + (res / 2.0);
+                    double decLon = (lonVal - 180.0) + (res / 2.0);
+                    if (decLat >= -90.0 && decLat <= 90.0 && decLon >= -180.0 && decLon <= 180.0)
+                    {
+                        return new PlaceResult
+                        {
+                            Title = up,
+                            Address = string.Format(CultureInfo.InvariantCulture, "Plus Code ({0:F5}, {1:F5})", decLat, decLon),
+                            Lat = decLat,
+                            Lon = decLon,
+                            Category = "Plus Code"
+                        };
+                    }
+                }
+            }
+            return null;
+        }
+
         public static async Task<List<PlaceResult>> SearchPlacesAsync(string query, double biasLat, double biasLon)
         {
             var list = new List<PlaceResult>();
             if (string.IsNullOrWhiteSpace(query)) return list;
             string q = query.Trim();
             string lang = AppSettings.PreferredLanguage;
+
+            PlaceResult directPin = TryParseOfflineCoordOrPlusCode(q, biasLat, biasLon);
+            if (directPin != null)
+            {
+                list.Add(directPin);
+                AttachDistanceAndSort(list, biasLat, biasLon, true);
+                DiagLog.Info("SEARCH", "Offline coordinate/Plus Code match: " + directPin.Title);
+                return list;
+            }
 
             // 5-Engine Parallel Deep Micro-POI Search:
             // 1) HERE Discover v1 (all POIs, shops, landmarks, micro-places)
@@ -236,8 +310,54 @@ namespace HereNavigationSuite.Services
                 + " Photon=" + rPhoton.Count + " Nominatim=" + rNominatim.Count
                 + " -> Merged=" + list.Count);
 
+            // Unified Category Alignment: if the user searched a category keyword (e.g. "hotel", "petrol", "hospital", "atm"),
+            // also merge the exact same nearest-first SearchAlongRouteAsync engine used by Quick Search & HERE Explore!
+            string matchedCat = TryMatchCategoryKeyword(q);
+            if (!string.IsNullOrEmpty(matchedCat))
+            {
+                try
+                {
+                    var catHits = await SearchAlongRouteAsync(matchedCat, biasLat, biasLon, null);
+                    foreach (var ch in catHits) MergeUniquePlace(list, ch);
+                }
+                catch (Exception exCat)
+                {
+                    DiagLog.Warn("SEARCH", "Category align fallback: " + FormatEx(exCat));
+                }
+            }
+
+            // Local-First Noise Filter: when searching a generic/category term and we have local hits within 35 km,
+            // drop far-away (>35 km) global matches so 260 km hotels never pollute 1-10 km local results!
+            if (!string.IsNullOrEmpty(matchedCat) && list.Count > 0)
+            {
+                var localOnly = new List<PlaceResult>();
+                for (int li = 0; li < list.Count; li++)
+                {
+                    if (HaversineKm(biasLat, biasLon, list[li].Lat, list[li].Lon) <= 35.0)
+                        localOnly.Add(list[li]);
+                }
+                if (localOnly.Count >= 1) list = localOnly;
+            }
+
             AttachDistanceAndSort(list, biasLat, biasLon, true);
+            if (list.Count > 30) list.RemoveRange(30, list.Count - 30);
             return list;
+        }
+
+        public static string TryMatchCategoryKeyword(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return null;
+            string ql = query.Trim().ToLowerInvariant();
+            if (ql == "fuel" || ql == "petrol" || ql == "petrol pump" || ql == "gas" || ql == "gas station" || ql == "cng" || ql == "ev charger") return "fuel";
+            if (ql == "atm" || ql == "bank" || ql == "cash" || ql == "bank atm") return "atm";
+            if (ql == "hospital" || ql == "hospitals" || ql == "clinic" || ql == "pharmacy" || ql == "medical" || ql == "doctor") return "hospital";
+            if (ql == "parking" || ql == "car park") return "parking";
+            if (ql == "hotel" || ql == "hotels" || ql == "lodge" || ql == "resort" || ql == "stay" || ql == "guest house") return "hotel";
+            if (ql == "food" || ql == "restaurant" || ql == "restaurants" || ql == "cafe" || ql == "dhaba" || ql == "eat" || ql == "eat & drink") return "food";
+            if (ql == "bus" || ql == "bus stand" || ql == "bus stop" || ql == "railway" || ql == "railway station" || ql == "train" || ql == "transit" || ql == "metro") return "transit";
+            if (ql == "shop" || ql == "shopping" || ql == "market" || ql == "supermarket" || ql == "mall" || ql == "grocery") return "shopping";
+            if (ql == "temple" || ql == "park" || ql == "sights" || ql == "landmark" || ql == "fort" || ql == "museum") return "sights";
+            return null;
         }
 
         private static async Task<List<PlaceResult>> SearchHereDiscoverInternalAsync(string q, double biasLat, double biasLon, string lang)
@@ -609,13 +729,45 @@ namespace HereNavigationSuite.Services
                 photonTerms = new string[] { "hospital", "clinic" };
                 nominatimAmenity = "[hospital]";
             }
-            else if (cat == "parking" || cat == "park")
+            else if (cat == "parking")
             {
                 tomTomQuery = "parking";
                 hereCategoryId = "800-8500-0000";
                 defaultLabel = "Parking";
                 photonTerms = new string[] { "parking", "car park", "garage" };
                 nominatimAmenity = "[parking]";
+            }
+            else if (cat == "hotel" || cat == "lodge" || cat == "stay")
+            {
+                tomTomQuery = "hotel";
+                hereCategoryId = "500-5000-0000,500-5100-0000";
+                defaultLabel = "Hotel / Stay";
+                photonTerms = new string[] { "hotel", "lodge", "resort", "guest house" };
+                nominatimAmenity = "[hotel]";
+            }
+            else if (cat == "transit" || cat == "bus" || cat == "rail")
+            {
+                tomTomQuery = "bus station";
+                hereCategoryId = "400-4100-0035,400-4100-0036";
+                defaultLabel = "Transit & Rail";
+                photonTerms = new string[] { "bus stand", "railway station", "bus stop" };
+                nominatimAmenity = "[bus_station]";
+            }
+            else if (cat == "shopping" || cat == "market" || cat == "mall")
+            {
+                tomTomQuery = "supermarket";
+                hereCategoryId = "600-6300-0066,600-6100-0062";
+                defaultLabel = "Shopping";
+                photonTerms = new string[] { "supermarket", "market", "mall", "bazaar" };
+                nominatimAmenity = "[supermarket]";
+            }
+            else if (cat == "sights" || cat == "park" || cat == "temple")
+            {
+                tomTomQuery = "park";
+                hereCategoryId = "300-3000-0000,550-5510-0202";
+                defaultLabel = "Sights & Parks";
+                photonTerms = new string[] { "temple", "park", "garden", "fort" };
+                nominatimAmenity = "[place_of_worship]";
             }
             else
             {
@@ -653,13 +805,21 @@ namespace HereNavigationSuite.Services
                     ovFilter = "nwr[\"amenity\"~\"atm|bank\"](around:{0},{1:F5},{2:F5});";
                 else if (cat == "hospital" || cat == "clinic")
                     ovFilter = "nwr[\"amenity\"~\"hospital|clinic|pharmacy|doctors\"](around:{0},{1:F5},{2:F5});";
-                else if (cat == "parking" || cat == "park")
+                else if (cat == "parking")
                     ovFilter = "nwr[\"amenity\"~\"parking|parking_space|parking_entrance\"](around:{0},{1:F5},{2:F5});";
+                else if (cat == "hotel" || cat == "lodge" || cat == "stay")
+                    ovFilter = "nwr[\"tourism\"~\"hotel|guest_house|motel|hostel|resort\"](around:{0},{1:F5},{2:F5});nwr[\"name\"~\"hotel|lodge|resort|inn\",i](around:{0},{1:F5},{2:F5});";
+                else if (cat == "transit" || cat == "bus" || cat == "rail")
+                    ovFilter = "nwr[\"amenity\"~\"bus_station|taxi\"](around:{0},{1:F5},{2:F5});nwr[\"railway\"~\"station|halt|subway_entrance\"](around:{0},{1:F5},{2:F5});nwr[\"highway\"~\"bus_stop\"](around:{0},{1:F5},{2:F5});";
+                else if (cat == "shopping" || cat == "market" || cat == "mall")
+                    ovFilter = "nwr[\"shop\"~\"supermarket|mall|department_store|convenience|clothes|electronics|general\"](around:{0},{1:F5},{2:F5});nwr[\"amenity\"~\"marketplace\"](around:{0},{1:F5},{2:F5});";
+                else if (cat == "sights" || cat == "park" || cat == "temple")
+                    ovFilter = "nwr[\"amenity\"~\"place_of_worship\"](around:{0},{1:F5},{2:F5});nwr[\"leisure\"~\"park|garden\"](around:{0},{1:F5},{2:F5});nwr[\"tourism\"~\"attraction|viewpoint|museum\"](around:{0},{1:F5},{2:F5});";
                 else
                     ovFilter = "nwr[\"amenity\"~\"restaurant|fast_food|cafe|food_court|ice_cream\"](around:{0},{1:F5},{2:F5});nwr[\"tourism\"~\"hotel|guest_house|motel\"](around:{0},{1:F5},{2:F5});nwr[\"shop\"~\"bakery|confectionery|tea|coffee\"](around:{0},{1:F5},{2:F5});";
 
-                int[] radii = new int[] { 1200, 3500, 10000 };
-                for (int ri = 0; ri < radii.Length && list.Count < 6; ri++)
+                int[] radii = new int[] { 2000, 6000, 15000, 25000 };
+                for (int ri = 0; ri < radii.Length && list.Count < 10; ri++)
                 {
                     string qBody = "[out:json][timeout:8];(" + string.Format(CultureInfo.InvariantCulture, ovFilter, radii[ri], queryLat, queryLon) + ");out center 25;";
                     string ovUrl = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(qBody);
@@ -979,8 +1139,20 @@ namespace HereNavigationSuite.Services
                 }
             }
 
+            // Filter out >35 km outliers whenever at least 1 local hit exists
+            if (list.Count > 0)
+            {
+                var nearList = new List<PlaceResult>();
+                for (int ni = 0; ni < list.Count; ni++)
+                {
+                    if (HaversineKm(centerLat, centerLon, list[ni].Lat, list[ni].Lon) <= 35.0)
+                        nearList.Add(list[ni]);
+                }
+                if (nearList.Count > 0) list = nearList;
+            }
+
             AttachDistanceAndSort(list, centerLat, centerLon, true);
-            if (list.Count > 12) list.RemoveRange(12, list.Count - 12);
+            if (list.Count > 30) list.RemoveRange(30, list.Count - 30);
             return list;
         }
 

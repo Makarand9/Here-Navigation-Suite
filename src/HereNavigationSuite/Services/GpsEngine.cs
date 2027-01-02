@@ -26,6 +26,40 @@ namespace HereNavigationSuite.Services
 
         public static event Action<GpsFix> FixUpdated;
         public static event Action<double> CompassHeadingUpdated;
+        private static bool _highFreqProfile = true;
+        private static bool _compassActiveProfile = true;
+
+        public static void SetPowerProfile(bool highFreqGps, bool enableCompass)
+        {
+            if (_highFreqProfile == highFreqGps && _compassActiveProfile == enableCompass) return;
+            _highFreqProfile = highFreqGps;
+            _compassActiveProfile = enableCompass;
+            try
+            {
+                if (_locator != null)
+                {
+                    _locator.ReportInterval = highFreqGps ? 1000u : 5000u;
+                    _locator.MovementThreshold = highFreqGps ? 0.0 : 15.0;
+                }
+                if (_compass != null)
+                {
+                    if (enableCompass)
+                    {
+                        _compass.ReportInterval = Math.Max(_compass.MinimumReportInterval, 120u);
+                    }
+                    else
+                    {
+                        _compass.ReportInterval = 0u;
+                    }
+                }
+                DiagLog.Info("POWER", "GPS profile -> highFreq=" + highFreqGps + ", compass=" + enableCompass);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("POWER", "SetPowerProfile: " + ex.Message);
+            }
+        }
+
 
         public static async Task<string> StartAsync()
         {
