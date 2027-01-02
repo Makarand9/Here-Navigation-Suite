@@ -7,6 +7,11 @@ using Windows.Data.Json;
 using Windows.Devices.Power;
 using Windows.Devices.Enumeration;
 using Windows.Media.Capture;
+using Windows.Media.MediaProperties;
+using Windows.Graphics.Imaging;
+using Windows.Storage;
+using Windows.Storage.Streams;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
@@ -174,6 +179,12 @@ namespace HereNavigationSuite
 
         private void OnBackRequested(object sender, BackRequestedEventArgs e)
         {
+            if (PlaceTagOverlay != null && PlaceTagOverlay.Visibility == Visibility.Visible)
+            {
+                ClosePlaceTag_Click(null, null);
+                e.Handled = true;
+                return;
+            }
             if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
             {
                 CloseLiveSight_Click(null, null);
@@ -247,6 +258,12 @@ namespace HereNavigationSuite
             CollectionsOverlay.Visibility = Visibility.Collapsed;
             MapChromeLayer.Visibility = Visibility.Visible;
             DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            if (DriveHubOverlay != null) DriveHubOverlay.Visibility = Visibility.Collapsed;
+            if (DriveSettingsOverlay != null) DriveSettingsOverlay.Visibility = Visibility.Collapsed;
+            if (DriveRouteSettingsOverlay != null) DriveRouteSettingsOverlay.Visibility = Visibility.Collapsed;
+            if (DriveFindMyCarOverlay != null) DriveFindMyCarOverlay.Visibility = Visibility.Collapsed;
+            if (DriveMyCommuteOverlay != null) DriveMyCommuteOverlay.Visibility = Visibility.Collapsed;
+            if (HudOverlay != null) HudOverlay.Visibility = Visibility.Collapsed;
 
             if (PlaceDetailsOverlay != null) PlaceDetailsOverlay.Visibility = Visibility.Collapsed;
             MapViewRoot.Visibility = view == "map" ? Visibility.Visible : Visibility.Collapsed;
@@ -255,6 +272,7 @@ namespace HereNavigationSuite
             SettingsViewRoot.Visibility = view == "settings" ? Visibility.Visible : Visibility.Collapsed;
             if (AboutViewRoot != null) AboutViewRoot.Visibility = view == "about" ? Visibility.Visible : Visibility.Collapsed;
             if (TransitViewRoot != null) TransitViewRoot.Visibility = view == "transit" ? Visibility.Visible : Visibility.Collapsed;
+            if (ExploreViewRoot != null) ExploreViewRoot.Visibility = view == "explore" ? Visibility.Visible : Visibility.Collapsed;
 
             if (view == "map")
             {
@@ -274,6 +292,7 @@ namespace HereNavigationSuite
             }
             else if (view == "offline")
             {
+                RenderOfflineHierarchyLevel();
                 await RefreshOfflineStatsAsync();
             }
             else if (view == "settings")
@@ -299,11 +318,17 @@ namespace HereNavigationSuite
             await OpenHereTransitHubAsync();
         }
 
-        private static readonly string[] _suiteViewOrder = new string[] { "map", "drive", "transit", "offline", "settings", "about" };
+        private static readonly string[] _suiteViewOrder = new string[] { "map", "drive", "transit", "explore", "offline", "settings", "about" };
+        private async void NavToExplore_Click(object sender, RoutedEventArgs e) { await NavigateToSuiteViewAsync("explore"); }
 
         private async Task NavigateToSuiteViewAsync(string targetView)
         {
             if (string.IsNullOrEmpty(targetView)) return;
+            if (PlaceTagOverlay != null && PlaceTagOverlay.Visibility == Visibility.Visible)
+            {
+                await StopPlaceTagCameraAsync();
+                PlaceTagOverlay.Visibility = Visibility.Collapsed;
+            }
             if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
             {
                 await StopLiveSightCameraAsync();
@@ -320,6 +345,10 @@ namespace HereNavigationSuite
             if (targetView == "transit")
             {
                 await OpenHereTransitHubAsync();
+            }
+            else if (targetView == "explore")
+            {
+                RefreshExploreGreeting();
             }
             else if (targetView == "about")
             {
@@ -4890,8 +4919,14 @@ namespace HereNavigationSuite
             return (Math.Atan2(y, x) * 180.0 / Math.PI + 360.0) % 360.0;
         }
 
+        private bool _liveSightPaused = false;
+        private double _liveSightMaxRangeM = 3000.0;
+        private MediaCapture _placeTagCapture;
+        private int _placeTagStyleIdx = 0;
+
         private void RenderLiveSightArOverlay()
         {
+            if (_liveSightPaused) return;
             if (LiveSightArCanvas == null || LiveSightOverlay == null) return;
             LiveSightArCanvas.Children.Clear();
             double w = LiveSightOverlay.ActualWidth > 60 ? LiveSightOverlay.ActualWidth : 360;
@@ -5145,5 +5180,752 @@ namespace HereNavigationSuite
             SwitchActiveView("offline");
         }
 
-    }
+    
+        // =========================================================================
+        // MILESTONE 5: LIVESIGHT AR CONTROLS, HERE EXPLORE & NOKIA PLACE TAG
+        // =========================================================================
+        private void LiveSightPause_Click(object sender, RoutedEventArgs e)
+        {
+            _liveSightPaused = !_liveSightPaused;
+            if (LiveSightPauseBtn != null) LiveSightPauseBtn.Content = _liveSightPaused ? ">" : "||";
+            if (LiveSightStatusText != null)
+                LiveSightStatusText.Text = _liveSightPaused ? "AR viewfinder paused (tap badges to inspect)" : "Live AR active";
+            DiagLog.Info("LIVESIGHT", "Pause toggled -> " + _liveSightPaused);
+            if (!_liveSightPaused) RenderLiveSightArOverlay();
+        }
+
+        private void LiveSightRange_Click(object sender, RoutedEventArgs e)
+        {
+            if (_liveSightMaxRangeM <= 500) _liveSightMaxRangeM = 1000;
+            else if (_liveSightMaxRangeM <= 1000) _liveSightMaxRangeM = 3000;
+            else if (_liveSightMaxRangeM <= 3000) _liveSightMaxRangeM = 10000;
+            else _liveSightMaxRangeM = 500;
+
+            string lbl = _liveSightMaxRangeM >= 1000
+                ? string.Format(CultureInfo.InvariantCulture, "{0:0.#} km", _liveSightMaxRangeM / 1000.0)
+                : string.Format(CultureInfo.InvariantCulture, "{0:0} m", _liveSightMaxRangeM);
+            if (LiveSightRangeBtn != null) LiveSightRangeBtn.Content = lbl;
+            DiagLog.Info("LIVESIGHT", "Sightline range -> " + lbl);
+            _liveSightPaused = false;
+            if (LiveSightPauseBtn != null) LiveSightPauseBtn.Content = "||";
+            RenderLiveSightArOverlay();
+            PopulateLiveSightPlacesDrawer();
+        }
+
+        private void LiveSightCalib_Click(object sender, RoutedEventArgs e)
+        {
+            if (LiveSightCalibOverlay == null) return;
+            LiveSightCalibOverlay.Visibility = LiveSightCalibOverlay.Visibility == Visibility.Visible
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            DiagLog.Info("LIVESIGHT", "Compass Figure-8 calibration overlay toggled");
+        }
+
+        private void LiveSightPlacesToggle_Click(object sender, RoutedEventArgs e)
+        {
+            if (LiveSightPlacesDrawer == null) return;
+            bool show = LiveSightPlacesDrawer.Visibility != Visibility.Visible;
+            LiveSightPlacesDrawer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show) PopulateLiveSightPlacesDrawer();
+        }
+
+        private void PopulateLiveSightPlacesDrawer()
+        {
+            if (LiveSightPlacesListStack == null) return;
+            LiveSightPlacesListStack.Children.Clear();
+            double myLat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double myLon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            int shown = 0;
+            for (int i = 0; i < _liveSightPois.Count; i++)
+            {
+                var p = _liveSightPois[i];
+                double dist = HaversineMeters(myLat, myLon, p.Lat, p.Lon);
+                if (dist > _liveSightMaxRangeM) continue;
+                shown++;
+                var captured = p;
+                var btn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x1A, 0x1E, 0x24)),
+                    Foreground = new SolidColorBrush(Colors.White),
+                    BorderBrush = new SolidColorBrush(Color.FromArgb(0x44, 0x49, 0xD1, 0xC5)),
+                    BorderThickness = new Thickness(0, 0, 0, 1),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Content = captured.Title + "  •  " + FormatDistance(dist)
+                };
+                btn.Click += async (s2, e2) =>
+                {
+                    await StopLiveSightCameraAsync();
+                    if (LiveSightOverlay != null) LiveSightOverlay.Visibility = Visibility.Collapsed;
+                    _mapLat = captured.Lat;
+                    _mapLon = captured.Lon;
+                    if (_mapZoom < 16) _mapZoom = 16;
+                    SwitchActiveView("map");
+                    ShowToastAsync("Selected: " + captured.Title);
+                };
+                LiveSightPlacesListStack.Children.Add(btn);
+            }
+            if (shown == 0)
+            {
+                LiveSightPlacesListStack.Children.Add(new TextBlock
+                {
+                    Text = "No places within " + FormatDistance(_liveSightMaxRangeM) + ". Tap range to expand.",
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x9A, 0xA4, 0xB0)),
+                    FontSize = 13
+                });
+            }
+        }
+
+        private void RefreshExploreGreeting()
+        {
+            int hr = DateTime.Now.Hour;
+            string greet = "Good evening";
+            string hint = "Evening picks: dinner, chai, hotels & nearby sights";
+            if (hr >= 5 && hr < 12) { greet = "Good morning"; hint = "Morning picks: breakfast, coffee, fuel & transit"; }
+            else if (hr >= 12 && hr < 17) { greet = "Good afternoon"; hint = "Afternoon picks: lunch, banks, shopping & sights"; }
+            else if (hr >= 22 || hr < 5) { greet = "Late night"; hint = "Late night essentials: 24h hospitals, fuel & hotels"; }
+
+            if (ExploreGreetingText != null) ExploreGreetingText.Text = greet;
+            if (ExploreContextSubText != null) ExploreContextSubText.Text = "HERE Explore • " + hint;
+        }
+
+        private async void ExploreCategory_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string query = btn != null ? (btn.Tag as string) : "restaurant";
+            string label = btn != null && btn.Content != null ? btn.Content.ToString() : "Places";
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+
+            if (ExploreResultsStatusText != null) ExploreResultsStatusText.Text = "Discovering " + label + " near you...";
+            if (ExploreResultsStack != null) ExploreResultsStack.Children.Clear();
+            DiagLog.Info("EXPLORE", "Category tap: " + label + " (" + query + ")");
+
+            try
+            {
+                var list = await HereApiService.SearchPlacesAsync(query, lat, lon);
+                if (ExploreResultsStack == null) return;
+                ExploreResultsStack.Children.Clear();
+
+                if (list == null || list.Count == 0)
+                {
+                    if (ExploreResultsStatusText != null) ExploreResultsStatusText.Text = "No " + label + " found nearby right now.";
+                    return;
+                }
+                if (ExploreResultsStatusText != null) ExploreResultsStatusText.Text = "Found " + list.Count + " " + label + " nearby (tap to view on Map):";
+
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var p = list[i];
+                    var captured = p;
+                    double dist = HaversineMeters(lat, lon, p.Lat, p.Lon);
+                    var card = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x16, 0x1A, 0x20)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(0x55, 0x49, 0xD1, 0xC5)),
+                        BorderThickness = new Thickness(2, 0, 0, 0),
+                        Padding = new Thickness(12, 8, 10, 8),
+                        Margin = new Thickness(0, 0, 0, 6)
+                    };
+                    var sp = new StackPanel();
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = captured.Title,
+                        Foreground = new SolidColorBrush(Colors.White),
+                        FontSize = 16,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    sp.Children.Add(new TextBlock
+                    {
+                        Text = FormatDistance(dist) + " • " + (string.IsNullOrEmpty(captured.Address) ? "Nearby" : captured.Address),
+                        Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x9A, 0xA6, 0xB5)),
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+                    var mapBtn = new Button
+                    {
+                        Content = "Show on Map",
+                        Padding = new Thickness(10, 4, 10, 4),
+                        Margin = new Thickness(0, 0, 8, 0),
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x12, 0x41, 0x91)),
+                        Foreground = new SolidColorBrush(Colors.White),
+                        BorderThickness = new Thickness(0),
+                        FontSize = 12
+                    };
+                    mapBtn.Click += async (s2, e2) =>
+                    {
+                        _mapLat = captured.Lat;
+                        _mapLon = captured.Lon;
+                        if (_mapZoom < 16) _mapZoom = 16;
+                        SwitchActiveView("map");
+                        await RenderMapAsync();
+                    };
+                    var driveBtn = new Button
+                    {
+                        Content = "Drive+",
+                        Padding = new Thickness(10, 4, 10, 4),
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5)),
+                        Foreground = new SolidColorBrush(Colors.Black),
+                        BorderThickness = new Thickness(0),
+                        FontSize = 12,
+                        FontWeight = Windows.UI.Text.FontWeights.SemiBold
+                    };
+                    driveBtn.Click += async (s2, e2) =>
+                    {
+                        _selectedPlace = captured;
+                        _driveLat = captured.Lat;
+                        _driveLon = captured.Lon;
+                        SwitchActiveView("drive");
+                        ShowToastAsync("Drive+ target: " + captured.Title);
+                    };
+                    row.Children.Add(mapBtn);
+                    row.Children.Add(driveBtn);
+                    sp.Children.Add(row);
+                    card.Child = sp;
+                    ExploreResultsStack.Children.Add(card);
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("EXPLORE", "Discovery failed: " + ex.Message);
+                if (ExploreResultsStatusText != null) ExploreResultsStatusText.Text = "Explore error: " + ex.Message;
+            }
+        }
+
+        private async void OpenPlaceTag_Click(object sender, RoutedEventArgs e)
+        {
+            if (MapAppBarMenuDrawer != null) MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
+            if (LiveSightOverlay != null && LiveSightOverlay.Visibility == Visibility.Visible)
+            {
+                await StopLiveSightCameraAsync();
+                LiveSightOverlay.Visibility = Visibility.Collapsed;
+            }
+            if (PlaceTagOverlay == null) return;
+            PlaceTagOverlay.Visibility = Visibility.Visible;
+            DiagLog.Info("PLACETAG", "Opening Nokia Place Tag");
+            await RefreshPlaceTagLocationAsync();
+            await StartPlaceTagCameraAsync();
+        }
+
+        private async void ClosePlaceTag_Click(object sender, RoutedEventArgs e)
+        {
+            await StopPlaceTagCameraAsync();
+            if (PlaceTagOverlay != null) PlaceTagOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private async Task RefreshPlaceTagLocationAsync()
+        {
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _mapLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _mapLon;
+            string coords = string.Format(CultureInfo.InvariantCulture, "{0:F4}, {1:F4} • {2}", lat, lon, DateTime.Now.ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture));
+            if (PlaceTagStampTimeText != null) PlaceTagStampTimeText.Text = coords;
+            if (PlaceTagTitleText != null) PlaceTagTitleText.Text = "Locating...";
+            try
+            {
+                var place = await HereApiService.ReverseGeocodeAsync(lat, lon);
+                if (place != null)
+                {
+                    if (PlaceTagTitleText != null) PlaceTagTitleText.Text = !string.IsNullOrEmpty(place.Title) ? place.Title : "Current Location";
+                    if (PlaceTagSubText != null) PlaceTagSubText.Text = !string.IsNullOrEmpty(place.Address) ? place.Address : "HERE Navigation Suite";
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("PLACETAG", "Reverse geocode fallback: " + ex.Message);
+                if (PlaceTagTitleText != null) PlaceTagTitleText.Text = "Current Location";
+            }
+        }
+
+        private async Task StartPlaceTagCameraAsync()
+        {
+            try
+            {
+                await StopPlaceTagCameraAsync();
+                var devices = await DeviceInformation.FindAllAsync(DeviceClass.VideoCapture);
+                string camId = null;
+                foreach (var d in devices)
+                {
+                    if (d.EnclosureLocation != null && d.EnclosureLocation.Panel == Windows.Devices.Enumeration.Panel.Back)
+                    {
+                        camId = d.Id;
+                        break;
+                    }
+                }
+                if (camId == null && devices.Count > 0) camId = devices[0].Id;
+                _placeTagCapture = new MediaCapture();
+                var settings = new MediaCaptureInitializationSettings { StreamingCaptureMode = StreamingCaptureMode.Video };
+                if (!string.IsNullOrEmpty(camId)) settings.VideoDeviceId = camId;
+                await _placeTagCapture.InitializeAsync(settings);
+                if (PlaceTagPreview != null) PlaceTagPreview.Source = _placeTagCapture;
+                await _placeTagCapture.StartPreviewAsync();
+                if (PlaceTagStatusText != null) PlaceTagStatusText.Text = "Camera live • Tap Capture to stamp postcard";
+                DiagLog.Info("PLACETAG", "Camera preview started");
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("PLACETAG", "Camera unavailable: " + ex.Message);
+                if (PlaceTagStatusText != null) PlaceTagStatusText.Text = "Camera unavailable (" + ex.Message + ")";
+            }
+        }
+
+        private async Task StopPlaceTagCameraAsync()
+        {
+            try
+            {
+                if (_placeTagCapture != null)
+                {
+                    try { await _placeTagCapture.StopPreviewAsync(); } catch (Exception exStop) { DiagLog.Warn("PLACETAG", "StopPreview: " + exStop.Message); }
+                    if (PlaceTagPreview != null) PlaceTagPreview.Source = null;
+                    _placeTagCapture.Dispose();
+                    _placeTagCapture = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("PLACETAG", "Dispose camera: " + ex.Message);
+            }
+        }
+
+        private void PlaceTagStyleCycle_Click(object sender, RoutedEventArgs e)
+        {
+            _placeTagStyleIdx = (_placeTagStyleIdx + 1) % 3;
+            if (_placeTagStyleIdx == 0)
+            {
+                if (PlaceTagStyleBtn != null) PlaceTagStyleBtn.Content = "Style: Metro Dark";
+                if (PlaceTagStampPreview != null) { PlaceTagStampPreview.Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x16, 0x18, 0x1C)); PlaceTagStampPreview.BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5)); }
+            }
+            else if (_placeTagStyleIdx == 1)
+            {
+                if (PlaceTagStyleBtn != null) PlaceTagStyleBtn.Content = "Style: Lumia Teal";
+                if (PlaceTagStampPreview != null) { PlaceTagStampPreview.Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x0E, 0x4D, 0x4A)); PlaceTagStampPreview.BorderBrush = new SolidColorBrush(Colors.White); }
+            }
+            else
+            {
+                if (PlaceTagStyleBtn != null) PlaceTagStyleBtn.Content = "Style: HERE Blue";
+                if (PlaceTagStampPreview != null) { PlaceTagStampPreview.Background = new SolidColorBrush(Color.FromArgb(0xCC, 0x12, 0x41, 0x91)); PlaceTagStampPreview.BorderBrush = new SolidColorBrush(Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5)); }
+            }
+        }
+
+        private async void PlaceTagCapture_Click(object sender, RoutedEventArgs e)
+        {
+            if (_placeTagCapture == null)
+            {
+                ShowToastAsync("Camera not ready");
+                return;
+            }
+            if (PlaceTagStatusText != null) PlaceTagStatusText.Text = "Capturing & stamping Metro postcard...";
+            try
+            {
+                using (var ras = new InMemoryRandomAccessStream())
+                {
+                    await _placeTagCapture.CapturePhotoToStreamAsync(ImageEncodingProperties.CreateJpeg(), ras);
+                    ras.Seek(0);
+                    var decoder = await BitmapDecoder.CreateAsync(ras);
+                    uint w = decoder.PixelWidth;
+                    uint h = decoder.PixelHeight;
+                    var pxData = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.DoNotColorManage);
+                    byte[] pixels = pxData.DetachPixelData();
+
+                    // Composite translucent Metro Postcard banner + Lumia Teal accent bar onto bottom 16% of captured photo
+                    int bandH = Math.Max(48, (int)(h * 0.16));
+                    int startY = Math.Max(0, (int)h - bandH);
+                    int accentW = Math.Max(8, (int)(w * 0.015));
+                    byte br = _placeTagStyleIdx == 1 ? (byte)0x0E : (_placeTagStyleIdx == 2 ? (byte)0x12 : (byte)0x16);
+                    byte bg = _placeTagStyleIdx == 1 ? (byte)0x4D : (_placeTagStyleIdx == 2 ? (byte)0x41 : (byte)0x18);
+                    byte bb = _placeTagStyleIdx == 1 ? (byte)0x4A : (_placeTagStyleIdx == 2 ? (byte)0x91 : (byte)0x1C);
+
+                    for (int y = startY; y < (int)h; y++)
+                    {
+                        for (int x = 0; x < (int)w; x++)
+                        {
+                            int idx = (y * (int)w + x) * 4;
+                            if (x < accentW)
+                            {
+                                pixels[idx] = 0xC5;     // B (#49D1C5)
+                                pixels[idx + 1] = 0xD1; // G
+                                pixels[idx + 2] = 0x49; // R
+                                pixels[idx + 3] = 0xFF;
+                            }
+                            else
+                            {
+                                pixels[idx] = (byte)((pixels[idx] * 50 + bb * 205) / 255);
+                                pixels[idx + 1] = (byte)((pixels[idx + 1] * 50 + bg * 205) / 255);
+                                pixels[idx + 2] = (byte)((pixels[idx + 2] * 50 + br * 205) / 255);
+                            }
+                        }
+                    }
+
+                    string fileName = "HERE_PlaceTag_" + DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) + ".jpg";
+                    var outFile = await KnownFolders.CameraRoll.CreateFileAsync(fileName, CreationCollisionOption.GenerateUniqueName);
+                    using (var outStream = await outFile.OpenAsync(FileAccessMode.ReadWrite))
+                    {
+                        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, outStream);
+                        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, w, h, 96, 96, pixels);
+                        await encoder.FlushAsync();
+                    }
+                    if (PlaceTagStatusText != null) PlaceTagStatusText.Text = "Saved to Camera Roll: " + outFile.Name;
+                    DiagLog.Info("PLACETAG", "Saved stamped postcard to CameraRoll: " + outFile.Name);
+                    ShowToastAsync("Saved to Camera Roll: " + outFile.Name);
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("PLACETAG", "Capture/Save failed: " + ex.Message);
+                if (PlaceTagStatusText != null) PlaceTagStatusText.Text = "Save error: " + ex.Message;
+                ShowToastAsync("Place Tag error: " + ex.Message);
+            }
+        }
+
+
+        // =========================================================================
+        // 4-LEVEL HIERARCHICAL OFFLINE MAPS (CONTINENT -> COUNTRY -> STATE -> DISTRICT)
+        // WITH PER-ROW DOWNLOAD TOGGLE AT EVERY LEVEL
+        // =========================================================================
+        private sealed class OfflineRegionNode
+        {
+            public string Id;
+            public string Name;
+            public string Subtitle;
+            public double Lat;
+            public double Lon;
+            public List<OfflineRegionNode> Children = new List<OfflineRegionNode>();
+        }
+
+        private List<OfflineRegionNode> _offlineRootContinents;
+        private readonly Stack<OfflineRegionNode> _offlineNavStack = new Stack<OfflineRegionNode>();
+        private readonly HashSet<string> _downloadedRegionIds = new HashSet<string>();
+        private string _activeDownloadRegionId = null;
+
+        private void EnsureOfflineHierarchyData()
+        {
+            if (_offlineRootContinents != null) return;
+            _offlineRootContinents = new List<OfflineRegionNode>();
+
+            // ASIA -> India -> States -> Districts
+            var maharashtra = new OfflineRegionNode { Id = "in_mh", Name = "Maharashtra", Subtitle = "16 districts", Lat = 19.7515, Lon = 75.7139 };
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_jalgaon", Name = "Jalgaon", Subtitle = "Sakli, Yawal, Bhusawal, Jalgaon", Lat = 21.1700, Lon = 75.6900 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_pune", Name = "Pune", Subtitle = "Pune City, Pimpri-Chinchwad, Baramati", Lat = 18.5204, Lon = 73.8567 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_mumbai", Name = "Mumbai", Subtitle = "Mumbai City & Suburban", Lat = 19.0760, Lon = 72.8777 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_thane", Name = "Thane", Subtitle = "Thane, Kalyan, Navi Mumbai", Lat = 19.2183, Lon = 72.9781 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_nashik", Name = "Nashik", Subtitle = "Nashik, Malegaon, Igatpuri", Lat = 19.9975, Lon = 73.7898 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_nagpur", Name = "Nagpur", Subtitle = "Nagpur, Kamptee, Ramtek", Lat = 21.1458, Lon = 79.0882 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_aurangabad", Name = "Chhatrapati Sambhajinagar", Subtitle = "Aurangabad, Ajanta, Ellora", Lat = 19.8762, Lon = 75.3433 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_dhule", Name = "Dhule", Subtitle = "Dhule, Shirpur, Sakri", Lat = 20.9042, Lon = 74.7749 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_nandurbar", Name = "Nandurbar", Subtitle = "Nandurbar, Shahada, Navapur", Lat = 21.3700, Lon = 74.2400 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_buldhana", Name = "Buldhana", Subtitle = "Buldhana, Malkapur, Khamgaon", Lat = 20.5293, Lon = 76.1842 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_akola", Name = "Akola", Subtitle = "Akola, Akot, Murtizapur", Lat = 20.7002, Lon = 77.0082 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_amravati", Name = "Amravati", Subtitle = "Amravati, Achalpur, Chikhaldara", Lat = 20.9320, Lon = 77.7523 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_kolhapur", Name = "Kolhapur", Subtitle = "Kolhapur, Ichalkaranji", Lat = 16.7050, Lon = 74.2433 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_sangli", Name = "Sangli", Subtitle = "Sangli, Miraj, Islampur", Lat = 16.8524, Lon = 74.5815 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_satara", Name = "Satara", Subtitle = "Satara, Karad, Mahabaleshwar", Lat = 17.6805, Lon = 74.0183 });
+            maharashtra.Children.Add(new OfflineRegionNode { Id = "in_mh_solapur", Name = "Solapur", Subtitle = "Solapur, Pandharpur, Barshi", Lat = 17.6599, Lon = 75.9064 });
+
+            var gujarat = new OfflineRegionNode { Id = "in_gj", Name = "Gujarat", Subtitle = "5 districts", Lat = 22.2587, Lon = 71.1924 };
+            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_ahmedabad", Name = "Ahmedabad", Subtitle = "Ahmedabad, Gandhinagar", Lat = 23.0225, Lon = 72.5714 });
+            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_surat", Name = "Surat", Subtitle = "Surat, Navsari, Bardoli", Lat = 21.1702, Lon = 72.8311 });
+            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_vadodara", Name = "Vadodara", Subtitle = "Vadodara, Bharuch", Lat = 22.3072, Lon = 73.1812 });
+            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_rajkot", Name = "Rajkot", Subtitle = "Rajkot, Jamnagar", Lat = 22.3039, Lon = 70.8022 });
+            gujarat.Children.Add(new OfflineRegionNode { Id = "in_gj_kutch", Name = "Kutch", Subtitle = "Bhuj, Gandhidham", Lat = 23.2420, Lon = 69.6669 });
+
+            var mp = new OfflineRegionNode { Id = "in_mp", Name = "Madhya Pradesh", Subtitle = "5 districts", Lat = 22.9734, Lon = 78.6569 };
+            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_burhanpur", Name = "Burhanpur", Subtitle = "Burhanpur, Nepanagar", Lat = 21.3100, Lon = 76.2300 });
+            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_indore", Name = "Indore", Subtitle = "Indore, Mhow, Pithampur", Lat = 22.7196, Lon = 75.8577 });
+            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_bhopal", Name = "Bhopal", Subtitle = "Bhopal, Sehore", Lat = 23.2599, Lon = 77.4126 });
+            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_ujjain", Name = "Ujjain", Subtitle = "Ujjain, Dewas", Lat = 23.1765, Lon = 75.7885 });
+            mp.Children.Add(new OfflineRegionNode { Id = "in_mp_jabalpur", Name = "Jabalpur", Subtitle = "Jabalpur, Katni", Lat = 23.1815, Lon = 79.9864 });
+
+            var karnataka = new OfflineRegionNode { Id = "in_ka", Name = "Karnataka", Subtitle = "4 districts", Lat = 15.3173, Lon = 75.7139 };
+            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_bengaluru", Name = "Bengaluru Urban", Subtitle = "Bengaluru City & Airport", Lat = 12.9716, Lon = 77.5946 });
+            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_mysuru", Name = "Mysuru", Subtitle = "Mysuru, Mandya", Lat = 12.2958, Lon = 76.6394 });
+            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_belagavi", Name = "Belagavi", Subtitle = "Belagavi, Hubballi", Lat = 15.8497, Lon = 74.4977 });
+            karnataka.Children.Add(new OfflineRegionNode { Id = "in_ka_mangaluru", Name = "Dakshina Kannada", Subtitle = "Mangaluru, Udupi", Lat = 12.9141, Lon = 74.8560 });
+
+            var delhi = new OfflineRegionNode { Id = "in_dl", Name = "Delhi NCR", Subtitle = "3 districts", Lat = 28.6139, Lon = 77.2090 };
+            delhi.Children.Add(new OfflineRegionNode { Id = "in_dl_new", Name = "New Delhi", Subtitle = "Central & South Delhi", Lat = 28.6139, Lon = 77.2090 });
+            delhi.Children.Add(new OfflineRegionNode { Id = "in_dl_gurugram", Name = "Gurugram", Subtitle = "Gurugram & Manesar", Lat = 28.4595, Lon = 77.0266 });
+            delhi.Children.Add(new OfflineRegionNode { Id = "in_dl_noida", Name = "Gautam Buddha Nagar", Subtitle = "Noida & Greater Noida", Lat = 28.5355, Lon = 77.3910 });
+
+            var goa = new OfflineRegionNode { Id = "in_ga", Name = "Goa", Subtitle = "2 districts", Lat = 15.2993, Lon = 74.1240 };
+            goa.Children.Add(new OfflineRegionNode { Id = "in_ga_north", Name = "North Goa", Subtitle = "Panaji, Mapusa, Calangute", Lat = 15.4909, Lon = 73.8278 });
+            goa.Children.Add(new OfflineRegionNode { Id = "in_ga_south", Name = "South Goa", Subtitle = "Margao, Vasco da Gama", Lat = 15.2832, Lon = 73.9862 });
+
+            var rajasthan = new OfflineRegionNode { Id = "in_rj", Name = "Rajasthan", Subtitle = "3 districts", Lat = 27.0238, Lon = 74.2179 };
+            rajasthan.Children.Add(new OfflineRegionNode { Id = "in_rj_jaipur", Name = "Jaipur", Subtitle = "Jaipur Metro", Lat = 26.9124, Lon = 75.7873 });
+            rajasthan.Children.Add(new OfflineRegionNode { Id = "in_rj_udaipur", Name = "Udaipur", Subtitle = "Udaipur & Mount Abu", Lat = 24.5854, Lon = 73.7125 });
+            rajasthan.Children.Add(new OfflineRegionNode { Id = "in_rj_jodhpur", Name = "Jodhpur", Subtitle = "Jodhpur", Lat = 26.2389, Lon = 73.0243 });
+
+            var tamilnadu = new OfflineRegionNode { Id = "in_tn", Name = "Tamil Nadu", Subtitle = "3 districts", Lat = 11.1271, Lon = 78.6569 };
+            tamilnadu.Children.Add(new OfflineRegionNode { Id = "in_tn_chennai", Name = "Chennai", Subtitle = "Chennai Metro", Lat = 13.0827, Lon = 80.2707 });
+            tamilnadu.Children.Add(new OfflineRegionNode { Id = "in_tn_coimbatore", Name = "Coimbatore", Subtitle = "Coimbatore", Lat = 11.0168, Lon = 76.9558 });
+            tamilnadu.Children.Add(new OfflineRegionNode { Id = "in_tn_madurai", Name = "Madurai", Subtitle = "Madurai", Lat = 9.9252, Lon = 78.1198 });
+
+            var india = new OfflineRegionNode { Id = "as_in", Name = "India", Subtitle = "8 states & UTs", Lat = 20.5937, Lon = 78.9629 };
+            india.Children.Add(maharashtra);
+            india.Children.Add(gujarat);
+            india.Children.Add(mp);
+            india.Children.Add(karnataka);
+            india.Children.Add(delhi);
+            india.Children.Add(goa);
+            india.Children.Add(rajasthan);
+            india.Children.Add(tamilnadu);
+
+            var uae = new OfflineRegionNode { Id = "as_ae", Name = "United Arab Emirates", Subtitle = "2 emirates", Lat = 25.2048, Lon = 55.2708 };
+            uae.Children.Add(new OfflineRegionNode { Id = "ae_dxb", Name = "Dubai", Subtitle = "Dubai Metro", Lat = 25.2048, Lon = 55.2708 });
+            uae.Children.Add(new OfflineRegionNode { Id = "ae_auh", Name = "Abu Dhabi", Subtitle = "Abu Dhabi", Lat = 24.4539, Lon = 54.3773 });
+
+            var japan = new OfflineRegionNode { Id = "as_jp", Name = "Japan", Subtitle = "2 prefectures", Lat = 35.6762, Lon = 139.6503 };
+            japan.Children.Add(new OfflineRegionNode { Id = "jp_tokyo", Name = "Tokyo", Subtitle = "Greater Tokyo", Lat = 35.6762, Lon = 139.6503 });
+            japan.Children.Add(new OfflineRegionNode { Id = "jp_osaka", Name = "Osaka", Subtitle = "Osaka & Kyoto", Lat = 34.6937, Lon = 135.5023 });
+
+            var asia = new OfflineRegionNode { Id = "c_asia", Name = "Asia", Subtitle = "3 countries", Lat = 22.0, Lon = 79.0 };
+            asia.Children.Add(india);
+            asia.Children.Add(uae);
+            asia.Children.Add(japan);
+
+            // EUROPE
+            var uk = new OfflineRegionNode { Id = "eu_uk", Name = "United Kingdom", Subtitle = "2 regions", Lat = 51.5074, Lon = -0.1278 };
+            uk.Children.Add(new OfflineRegionNode { Id = "uk_london", Name = "Greater London", Subtitle = "London", Lat = 51.5074, Lon = -0.1278 });
+            uk.Children.Add(new OfflineRegionNode { Id = "uk_manchester", Name = "Greater Manchester", Subtitle = "Manchester", Lat = 53.4808, Lon = -2.2426 });
+            var germany = new OfflineRegionNode { Id = "eu_de", Name = "Germany", Subtitle = "2 states", Lat = 52.5200, Lon = 13.4050 };
+            germany.Children.Add(new OfflineRegionNode { Id = "de_berlin", Name = "Berlin", Subtitle = "Berlin", Lat = 52.5200, Lon = 13.4050 });
+            germany.Children.Add(new OfflineRegionNode { Id = "de_bavaria", Name = "Bavaria", Subtitle = "Munich", Lat = 48.1351, Lon = 11.5820 });
+            var europe = new OfflineRegionNode { Id = "c_europe", Name = "Europe", Subtitle = "2 countries", Lat = 50.1109, Lon = 8.6821 };
+            europe.Children.Add(uk);
+            europe.Children.Add(germany);
+
+            // NORTH AMERICA
+            var usa = new OfflineRegionNode { Id = "na_us", Name = "United States", Subtitle = "2 states", Lat = 37.7749, Lon = -122.4194 };
+            usa.Children.Add(new OfflineRegionNode { Id = "us_ca", Name = "California", Subtitle = "San Francisco & LA", Lat = 37.7749, Lon = -122.4194 });
+            usa.Children.Add(new OfflineRegionNode { Id = "us_ny", Name = "New York", Subtitle = "New York City", Lat = 40.7128, Lon = -74.0060 });
+            var northAmerica = new OfflineRegionNode { Id = "c_na", Name = "North America", Subtitle = "1 country", Lat = 39.8283, Lon = -98.5795 };
+            northAmerica.Children.Add(usa);
+
+            // AFRICA, SOUTH AMERICA, OCEANIA
+            var africa = new OfflineRegionNode { Id = "c_africa", Name = "Africa", Subtitle = "1 country", Lat = -1.2921, Lon = 36.8219 };
+            africa.Children.Add(new OfflineRegionNode { Id = "af_za", Name = "South Africa", Subtitle = "Cape Town & Johannesburg", Lat = -33.9249, Lon = 18.4241 });
+            var southAmerica = new OfflineRegionNode { Id = "c_sa", Name = "South America", Subtitle = "1 country", Lat = -23.5505, Lon = -46.6333 };
+            southAmerica.Children.Add(new OfflineRegionNode { Id = "sa_br", Name = "Brazil", Subtitle = "Sao Paulo & Rio", Lat = -23.5505, Lon = -46.6333 });
+            var oceania = new OfflineRegionNode { Id = "c_oceania", Name = "Oceania", Subtitle = "1 country", Lat = -33.8688, Lon = 151.2093 };
+            oceania.Children.Add(new OfflineRegionNode { Id = "oc_au", Name = "Australia", Subtitle = "Sydney & Melbourne", Lat = -33.8688, Lon = 151.2093 });
+
+            _offlineRootContinents.Add(asia);
+            _offlineRootContinents.Add(europe);
+            _offlineRootContinents.Add(northAmerica);
+            _offlineRootContinents.Add(southAmerica);
+            _offlineRootContinents.Add(africa);
+            _offlineRootContinents.Add(oceania);
+        }
+
+        private void CollectLeafCenters(OfflineRegionNode node, List<double[]> centers)
+        {
+            if (node == null) return;
+            if (node.Children == null || node.Children.Count == 0)
+            {
+                centers.Add(new double[] { node.Lat, node.Lon });
+                return;
+            }
+            for (int i = 0; i < node.Children.Count; i++)
+            {
+                CollectLeafCenters(node.Children[i], centers);
+            }
+        }
+
+        private void OfflineHierarchyBack_Click(object sender, RoutedEventArgs e)
+        {
+            if (_offlineNavStack.Count > 0) _offlineNavStack.Pop();
+            RenderOfflineHierarchyLevel();
+        }
+
+        private void RenderOfflineHierarchyLevel()
+        {
+            EnsureOfflineHierarchyData();
+            if (OfflineHierarchyListStack == null) return;
+            OfflineHierarchyListStack.Children.Clear();
+
+            List<OfflineRegionNode> items;
+            if (_offlineNavStack.Count == 0)
+            {
+                items = _offlineRootContinents;
+                if (OfflineBreadcrumbText != null) OfflineBreadcrumbText.Text = "World (Continents)";
+                if (OfflineHierarchyBackBtn != null) OfflineHierarchyBackBtn.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                var cur = _offlineNavStack.Peek();
+                items = cur.Children;
+                var crumbs = new List<string>();
+                foreach (var n in _offlineNavStack) crumbs.Add(n.Name);
+                crumbs.Reverse();
+                if (OfflineBreadcrumbText != null) OfflineBreadcrumbText.Text = "World > " + string.Join(" > ", crumbs);
+                if (OfflineHierarchyBackBtn != null) OfflineHierarchyBackBtn.Visibility = Visibility.Visible;
+            }
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                var node = items[i];
+                var captured = node;
+                bool hasChildren = captured.Children != null && captured.Children.Count > 0;
+                bool isDownloaded = _downloadedRegionIds.Contains(captured.Id);
+                bool isDownloading = _activeDownloadRegionId == captured.Id;
+
+                var rowBorder = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x16, 0x1A, 0x20)),
+                    BorderBrush = new SolidColorBrush(isDownloaded ? Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5) : Color.FromArgb(0xFF, 0x2B, 0x31, 0x3A)),
+                    BorderThickness = new Thickness(1),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Padding = new Thickness(10, 8, 8, 8)
+                };
+
+                var rowGrid = new Grid();
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var nameBtn = new Button
+                {
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(2, 2, 8, 2)
+                };
+                var sp = new StackPanel();
+                sp.Children.Add(new TextBlock
+                {
+                    Text = captured.Name + (hasChildren ? "  ›" : ""),
+                    FontSize = 17,
+                    FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Colors.White)
+                });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = captured.Subtitle,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xFF, 0x8E, 0x99, 0xA8))
+                });
+                nameBtn.Content = sp;
+                nameBtn.Click += async (s2, e2) =>
+                {
+                    if (hasChildren)
+                    {
+                        _offlineNavStack.Push(captured);
+                        RenderOfflineHierarchyLevel();
+                    }
+                    else
+                    {
+                        await ToggleDownloadOfflineNodeAsync(captured);
+                    }
+                };
+                Grid.SetColumn(nameBtn, 0);
+                rowGrid.Children.Add(nameBtn);
+
+                var dlBtn = new Button
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Padding = new Thickness(12, 6, 12, 6),
+                    BorderThickness = new Thickness(1),
+                    FontSize = 12,
+                    FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                    Content = isDownloading ? "Stop" : (isDownloaded ? "Offline" : "Download"),
+                    Background = new SolidColorBrush(isDownloading
+                        ? Color.FromArgb(0xFF, 0x9D, 0x03, 0x0F)
+                        : (isDownloaded ? Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5) : Color.FromArgb(0xFF, 0x12, 0x41, 0x91))),
+                    Foreground = new SolidColorBrush(isDownloaded ? Colors.Black : Colors.White),
+                    BorderBrush = new SolidColorBrush(isDownloaded ? Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5) : Colors.White)
+                };
+                dlBtn.Click += async (s2, e2) =>
+                {
+                    await ToggleDownloadOfflineNodeAsync(captured);
+                };
+                Grid.SetColumn(dlBtn, 1);
+                rowGrid.Children.Add(dlBtn);
+
+                rowBorder.Child = rowGrid;
+                OfflineHierarchyListStack.Children.Add(rowBorder);
+            }
+        }
+
+        private async Task ToggleDownloadOfflineNodeAsync(OfflineRegionNode node)
+        {
+            if (node == null) return;
+            if (_activeDownloadRegionId == node.Id)
+            {
+                if (_offlineRegionCts != null) _offlineRegionCts.Cancel();
+                _activeDownloadRegionId = null;
+                RenderOfflineHierarchyLevel();
+                return;
+            }
+            if (_offlineRegionCts != null) _offlineRegionCts.Cancel();
+            _offlineRegionCts = new CancellationTokenSource();
+            var ct = _offlineRegionCts.Token;
+            _activeDownloadRegionId = node.Id;
+            RenderOfflineHierarchyLevel();
+
+            var centers = new List<double[]>();
+            CollectLeafCenters(node, centers);
+            int[] zooms = (node.Children == null || node.Children.Count == 0)
+                ? new int[] { 10, 11, 12, 13, 14, 15 }
+                : (centers.Count <= 4 ? new int[] { 10, 11, 12, 13, 14 } : new int[] { 10, 11, 12, 13 });
+            int radTiles = (node.Children == null || node.Children.Count == 0) ? 2 : 1;
+
+            int totalTiles = centers.Count * zooms.Length * (2 * radTiles + 1) * (2 * radTiles + 1);
+            int done = 0;
+            int saved = 0;
+            if (OfflineDownloadProgress != null) { OfflineDownloadProgress.Visibility = Visibility.Visible; OfflineDownloadProgress.Value = 0; }
+            if (OfflineStatusText != null) OfflineStatusText.Text = "Downloading " + node.Name + " (" + totalTiles + " tiles across " + centers.Count + " area(s))...";
+            DiagLog.Info("OFFLINE", "Hierarchy download start: " + node.Name + " (" + node.Id + ") centers=" + centers.Count + " total=" + totalTiles);
+
+            try
+            {
+                foreach (var c in centers)
+                {
+                    foreach (int z in zooms)
+                    {
+                        if (ct.IsCancellationRequested) break;
+                        int cx = (int)Math.Floor(TransitLonToTileX(c[1], z));
+                        int cy = (int)Math.Floor(TransitLatToTileY(c[0], z));
+                        for (int dx = -radTiles; dx <= radTiles; dx++)
+                        {
+                            for (int dy = -radTiles; dy <= radTiles; dy++)
+                            {
+                                if (ct.IsCancellationRequested) break;
+                                var img = await TileCacheService.GetTileImageAsync(z, cx + dx, cy + dy, "day");
+                                if (img != null) saved++;
+                                done++;
+                                if (done % 5 == 0 || done == totalTiles)
+                                {
+                                    double pct = totalTiles > 0 ? (done * 100.0 / totalTiles) : 100.0;
+                                    if (OfflineDownloadProgress != null) OfflineDownloadProgress.Value = pct;
+                                    if (OfflineStatusText != null) OfflineStatusText.Text = string.Format(CultureInfo.InvariantCulture, "Downloading {0}: {1}/{2} ({3:F0}%)", node.Name, done, totalTiles, pct);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!ct.IsCancellationRequested)
+                {
+                    _downloadedRegionIds.Add(node.Id);
+                    if (OfflineStatusText != null) OfflineStatusText.Text = node.Name + " ready offline (" + saved + " tiles saved).";
+                    DiagLog.Info("OFFLINE", "Hierarchy download complete: " + node.Name + " saved=" + saved);
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Error("OFFLINE", "Hierarchy download error: " + ex.Message);
+                if (OfflineStatusText != null) OfflineStatusText.Text = "Download error: " + ex.Message;
+            }
+            finally
+            {
+                _activeDownloadRegionId = null;
+                if (OfflineDownloadProgress != null) OfflineDownloadProgress.Visibility = Visibility.Collapsed;
+                RenderOfflineHierarchyLevel();
+                await RefreshOfflineStatsAsync();
+            }
+        }
+
+}
 }

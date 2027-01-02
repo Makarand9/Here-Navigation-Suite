@@ -397,7 +397,7 @@ namespace HereNavigationSuite.Services
             {
                 tomTomQuery = "petrol pump";
                 hereCategoryId = "700-7600-0116";
-                defaultLabel = "Petrol Pump";
+                defaultLabel = "Fuel";
                 photonTerms = new string[] { "petrol", "fuel", "IndianOil" };
                 nominatimAmenity = "[fuel]";
             }
@@ -405,8 +405,8 @@ namespace HereNavigationSuite.Services
             {
                 tomTomQuery = "cash dispenser";
                 hereCategoryId = "700-7010-0108";
-                defaultLabel = "ATM / Bank";
-                photonTerms = new string[] { "bank", "ATM" };
+                defaultLabel = "ATM";
+                photonTerms = new string[] { "ATM", "bank" };
                 nominatimAmenity = "[atm]";
             }
             else if (cat == "hospital" || cat == "clinic")
@@ -420,9 +420,9 @@ namespace HereNavigationSuite.Services
             else
             {
                 tomTomQuery = "restaurant";
-                hereCategoryId = "100-1000-0000,500-5000-0000";
-                defaultLabel = "Restaurant / Food";
-                photonTerms = new string[] { "hotel", "restaurant", "cafe" };
+                hereCategoryId = "100-1000-0000,100-1100-0000,500-5000-0000";
+                defaultLabel = "Food";
+                photonTerms = new string[] { "hotel", "restaurant", "dhaba", "cafe" };
                 nominatimAmenity = "[restaurant]";
             }
 
@@ -454,7 +454,7 @@ namespace HereNavigationSuite.Services
                 else if (cat == "hospital" || cat == "clinic")
                     ovFilter = "nwr[\"amenity\"~\"hospital|clinic|pharmacy|doctors\"](around:{0},{1:F5},{2:F5});";
                 else
-                    ovFilter = "nwr[\"amenity\"~\"restaurant|fast_food|cafe|food_court\"](around:{0},{1:F5},{2:F5});nwr[\"tourism\"~\"hotel|guest_house|motel\"](around:{0},{1:F5},{2:F5});nwr[\"name\"~\"Hotel|Dhaba|Mess|Bhojanalay|Restaurant|Cafe\",i](around:{0},{1:F5},{2:F5});";
+                    ovFilter = "nwr[\"amenity\"~\"restaurant|fast_food|cafe|food_court|ice_cream\"](around:{0},{1:F5},{2:F5});nwr[\"tourism\"~\"hotel|guest_house|motel\"](around:{0},{1:F5},{2:F5});nwr[\"shop\"~\"bakery|confectionery|tea|coffee\"](around:{0},{1:F5},{2:F5});";
 
                 int[] radii = new int[] { 1200, 3500, 10000 };
                 for (int ri = 0; ri < radii.Length && list.Count < 6; ri++)
@@ -534,11 +534,15 @@ namespace HereNavigationSuite.Services
                 {
                     string ttUrl = (cat == "atm" || cat == "bank")
                         ? string.Format(CultureInfo.InvariantCulture,
-                            "https://api.tomtom.com/search/2/categorySearch/cash%20dispenser.json?lat={0:F5}&lon={1:F5}&radius=15000&limit=12&categorySet=7397,7328&key={2}",
+                            "https://api.tomtom.com/search/2/categorySearch/cash%20dispenser.json?lat={0:F5}&lon={1:F5}&radius=15000&limit=15&categorySet=7397,7328&key={2}",
                             queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()))
-                        : string.Format(CultureInfo.InvariantCulture,
-                            "https://api.tomtom.com/search/2/search/{0}.json?lat={1:F5}&lon={2:F5}&radius=15000&limit=12&key={3}",
-                            Uri.EscapeDataString(tomTomQuery), queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()));
+                        : ((cat == "food" || cat == "restaurant" || cat == "hotel")
+                            ? string.Format(CultureInfo.InvariantCulture,
+                                "https://api.tomtom.com/search/2/categorySearch/restaurant.json?lat={0:F5}&lon={1:F5}&radius=15000&limit=18&categorySet=7315,7314&key={2}",
+                                queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim()))
+                            : string.Format(CultureInfo.InvariantCulture,
+                                "https://api.tomtom.com/search/2/search/{0}.json?lat={1:F5}&lon={2:F5}&radius=15000&limit=15&key={3}",
+                                Uri.EscapeDataString(tomTomQuery), queryLat, queryLon, Uri.EscapeDataString(AppSettings.TomTomApiKey.Trim())));
 
                     string json = await Http.GetStringAsync(ttUrl);
                     JsonObject root;

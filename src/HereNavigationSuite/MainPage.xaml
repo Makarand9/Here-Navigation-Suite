@@ -84,6 +84,18 @@
                         <Setter Target="LiveSightOfflineScroll.(Grid.RowSpan)" Value="2" />
                         <Setter Target="LiveSightOfflineScroll.(Grid.Column)" Value="1" />
 
+                        <!-- HERE Explore Split-Pane Landscape (Category Tiles Left + Live Results Right) -->
+                        <Setter Target="ExploreColRight.Width" Value="1.05*" />
+                        <Setter Target="ExploreResultsHost.(Grid.Row)" Value="1" />
+                        <Setter Target="ExploreResultsHost.(Grid.Column)" Value="1" />
+                        <Setter Target="ExploreTilesHost.(Grid.Row)" Value="1" />
+                        <Setter Target="ExploreTilesHost.(Grid.Column)" Value="0" />
+
+                        <!-- Nokia Place Tag Split-Pane Landscape (Camera Left + Postcard Controls Right) -->
+                        <Setter Target="PlaceTagColRight.Width" Value="240" />
+                        <Setter Target="PlaceTagControlsHost.(Grid.Row)" Value="2" />
+                        <Setter Target="PlaceTagControlsHost.(Grid.Column)" Value="1" />
+
                         <!-- Landscape Invisible Bottom-Edge Horizontal Swipe Strips (Maps, Drive+, Transit) -->
                         <Setter Target="MapLandBottomSwipeStrip.Visibility" Value="Visible" />
                         <Setter Target="DriveLandBottomSwipeStrip.Visibility" Value="Visible" />
@@ -668,8 +680,8 @@
                     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="18,0,18,10">
                         <StackPanel Orientation="Horizontal">
                             <Button Padding="12,7" Margin="0,0,8,0" Background="#E67E22" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="food" Content="Food" />
-                            <Button Padding="12,7" Margin="0,0,8,0" Background="#20A2D2" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="fuel" Content="Fuel &amp; petrol" />
-                            <Button Padding="12,7" Margin="0,0,8,0" Background="#2E9E47" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="atm" Content="ATM &amp; banks" />
+                            <Button Padding="12,7" Margin="0,0,8,0" Background="#20A2D2" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="fuel" Content="Fuel" />
+                            <Button Padding="12,7" Margin="0,0,8,0" Background="#2E9E47" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="atm" Content="ATM" />
                             <Button Padding="12,7" Background="#D93636" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiLight" BorderThickness="0" Click="QuickPoiBtn_Click" Tag="hospital" Content="Hospitals" />
                         </StackPanel>
                     </ScrollViewer>
@@ -776,7 +788,9 @@
                         <Button Content="about" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="NavToAbout_Click" />
                         <Button Content="HERE Drive+" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="NavToDrive_Click" />
                         <Button Content="HERE Transit" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="NavToTransit_Click" />
+                        <Button Content="HERE Explore" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#49D1C5" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="NavToExplore_Click" />
                         <Button Content="HERE LiveSight (AR)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="OpenLiveSight_Click" />
+                        <Button Content="Nokia Place Tag" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#49D1C5" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="OpenPlaceTag_Click" />
                         <Button Content="clear route" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="21" FontWeight="SemiLight" Padding="0,8" BorderThickness="0" Click="ClearRoute_Click" />
                     </StackPanel>
                 </Border>
@@ -1977,6 +1991,7 @@
                             <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                            <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
                             <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
@@ -2003,12 +2018,19 @@
                         <Button x:Name="OfflineUseToggleBtn" HorizontalAlignment="Right" Content="Toggle" Padding="14,6" Background="#1F1F1F" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="OfflineUseToggle_Click" />
                     </Grid>
 
-                    <!-- Full Region Pack Buttons -->
-                    <Button x:Name="DownloadCurrentRegionBtn" Content="Download Current Area (20 km full Z10-Z15)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,11" Margin="0,0,0,8" Background="#124191" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="DownloadRegionPack_Click" Tag="current" />
-                    <Button Content="Download Maharashtra (Jalgaon / Sakli / Pune / Mumbai)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,6" Background="#181818" Foreground="#FFFFFF" BorderBrush="#444444" BorderThickness="1" Click="DownloadRegionPack_Click" Tag="maharashtra" />
-                    <Button Content="Download Gujarat (Surat / Ahmedabad / Vadodara)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,6" Background="#181818" Foreground="#FFFFFF" BorderBrush="#444444" BorderThickness="1" Click="DownloadRegionPack_Click" Tag="gujarat" />
-                    <Button Content="Download Madhya Pradesh (Indore / Bhopal / Burhanpur)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,6" Background="#181818" Foreground="#FFFFFF" BorderBrush="#444444" BorderThickness="1" Click="DownloadRegionPack_Click" Tag="mp" />
-                    <Button Content="Download Karnataka / Delhi NCR / Goa Core" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,12" Background="#181818" Foreground="#FFFFFF" BorderBrush="#444444" BorderThickness="1" Click="DownloadRegionPack_Click" Tag="india_metro" />
+                    <!-- Current Area 1-Tap Pack -->
+                    <Button x:Name="DownloadCurrentRegionBtn" Content="Download Current Area (20 km full Z10-Z15)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,10" Margin="0,0,0,12" Background="#124191" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="DownloadRegionPack_Click" Tag="current" />
+
+                    <!-- 4-Level Hierarchical Offline Maps Browser: Continent -> Country -> State -> District -->
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="OfflineHierarchyBackBtn" Grid.Column="0" Visibility="Collapsed" Content="&#x2190; Up" Padding="10,4" Margin="0,0,8,0" Background="#1F242C" Foreground="#49D1C5" BorderBrush="#49D1C5" BorderThickness="1" FontSize="13" Click="OfflineHierarchyBack_Click" />
+                        <TextBlock x:Name="OfflineBreadcrumbText" Grid.Column="1" Text="World (Continents)" FontSize="16" FontWeight="SemiBold" Foreground="#49D1C5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <StackPanel x:Name="OfflineHierarchyListStack" Margin="0,0,0,12" />
 
                     <Grid Margin="0,0,0,22">
                         <Grid.ColumnDefinitions>
@@ -2051,6 +2073,7 @@
                             <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                            <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
                             <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
@@ -2216,6 +2239,7 @@
                             <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                            <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
@@ -2231,7 +2255,7 @@
                     </Grid>
                     <TextBlock Text="about" FontSize="52" FontWeight="SemiLight" Foreground="#FFFFFF" Margin="0,-6,0,24" />
 
-                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.14" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
+                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.15" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
                     <TextBlock Text="with map data HERE / OSM offline" FontSize="15" Foreground="#8C8C8C" Margin="0,2,0,30" />
 
                     <!-- Airy Unboxed SemiLight Links (Matching WP8.1 About Reference) -->
@@ -2276,6 +2300,7 @@
                             <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
+                            <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
@@ -2618,6 +2643,7 @@
                             <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
+                            <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
@@ -2707,20 +2733,39 @@
                             <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                            <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
                             <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                             <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
                         </StackPanel>
                     </ScrollViewer>
 
-            <!-- Top Header Bar -->
-            <Grid Grid.Row="1" Grid.ColumnSpan="2" Background="#16181C" Padding="12,8">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button Width="38" Height="38" Padding="0" Background="Transparent" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="20" Click="CloseLiveSight_Click" />
-                    <StackPanel Margin="8,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="HERE LiveSight &amp; Offline" FontSize="18" FontWeight="SemiBold" Foreground="#FFFFFF" />
-                        <TextBlock x:Name="LiveSightStatusText" Text="Scanning nearby places..." FontSize="11" Foreground="#49D1C5" />
+            <!-- Top Header Bar (with Pause ||, Sightline Range, Figure-8 Calibrate & Places List) -->
+            <Grid Grid.Row="1" Grid.ColumnSpan="2" Background="#16181C" Padding="10,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Width="34" Height="34" Padding="0" Background="Transparent" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="19" Click="CloseLiveSight_Click" />
+                    <StackPanel Margin="6,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="HERE LiveSight AR" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                        <TextBlock x:Name="LiveSightStatusText" Text="Scanning nearby places..." FontSize="11" Foreground="#49D1C5" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border CornerRadius="4" BorderBrush="#49D1C5" BorderThickness="1" Margin="3,0">
+                        <Button x:Name="LiveSightPauseBtn" Content="||" Padding="8,3" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="12" FontWeight="Bold" Click="LiveSightPause_Click" />
+                    </Border>
+                    <Border CornerRadius="4" BorderBrush="#7A828C" BorderThickness="1" Margin="3,0">
+                        <Button x:Name="LiveSightRangeBtn" Content="3 km" Padding="7,3" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="11" FontWeight="SemiBold" Click="LiveSightRange_Click" />
+                    </Border>
+                    <Border CornerRadius="4" BorderBrush="#7A828C" BorderThickness="1" Margin="3,0">
+                        <Button x:Name="LiveSightCalibBtn" Content="&#x221E;" Padding="7,3" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="13" Click="LiveSightCalib_Click" />
+                    </Border>
+                    <Border CornerRadius="4" BorderBrush="#49D1C5" BorderThickness="1" Margin="3,0">
+                        <Button x:Name="LiveSightPlacesBtn" Content="Places" Padding="7,3" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="11" Click="LiveSightPlacesToggle_Click" />
+                    </Border>
                 </StackPanel>
             </Grid>
 
@@ -2729,6 +2774,23 @@
                 <CaptureElement x:Name="LiveSightPreview" Stretch="UniformToFill" />
                 <Rectangle Fill="#26000000" />
                 <Canvas x:Name="LiveSightArCanvas" />
+
+                <!-- Figure-8 Compass Calibration Overlay -->
+                <Border x:Name="LiveSightCalibOverlay" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="18" Padding="16,12" CornerRadius="10" Background="#EE16181C" BorderBrush="#49D1C5" BorderThickness="1.5">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="&#x221E;" FontSize="44" FontWeight="Light" Foreground="#49D1C5" HorizontalAlignment="Center" />
+                        <TextBlock Text="Calibrate Compass" FontSize="16" FontWeight="SemiBold" Foreground="#FFFFFF" HorizontalAlignment="Center" Margin="0,2,0,4" />
+                        <TextBlock Text="Move your Lumia slowly in a Figure-8 motion to align LiveSight AR bearings." FontSize="12" Foreground="#B8C0C8" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="250" />
+                        <Button Content="Done" Margin="0,10,0,0" Padding="18,5" Background="#49D1C5" Foreground="#000000" FontWeight="SemiBold" BorderThickness="0" HorizontalAlignment="Center" Click="LiveSightCalib_Click" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Swipe-Up / Toggleable LiveSight Places List Drawer -->
+                <Border x:Name="LiveSightPlacesDrawer" Visibility="Collapsed" VerticalAlignment="Bottom" MaxHeight="200" Background="#EE121417" BorderBrush="#49D1C5" BorderThickness="0,1.5,0,0" Padding="12,8">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="LiveSightPlacesListStack" />
+                    </ScrollViewer>
+                </Border>
 
                 <!-- Top-Right Concentric #49D1C5 Teal Radar Dial -->
                 <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,12,0" Width="68" Height="68" CornerRadius="34" Background="#9910181C" BorderBrush="#49D1C5" BorderThickness="1.5">
@@ -2780,10 +2842,171 @@
                         <Button Content="Transit" Padding="12,4" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="13" Click="LiveSightFilter_Click" Tag="transit" />
                     </Border>
                     <Border CornerRadius="4" BorderBrush="#1BA1E2" BorderThickness="1.5" Margin="4,0">
-                        <Button Content="Fuel" Padding="12,4" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="13" Click="LiveSightFilter_Click" Tag="fuel" />
+                        <Button Content="Fuel" Padding="10,4" Background="Transparent" BorderThickness="0" Foreground="#FFFFFF" FontSize="13" Click="LiveSightFilter_Click" Tag="fuel" />
+                    </Border>
+                    <Border CornerRadius="4" BorderBrush="#FFFFFF" BorderThickness="1.5" Margin="4,0">
+                        <Button Content="Place Tag" Padding="10,4" Background="#16181C" BorderThickness="0" Foreground="#49D1C5" FontSize="12" FontWeight="SemiBold" Click="OpenPlaceTag_Click" />
                     </Border>
                 </StackPanel>
             </Grid>
+        </Grid>
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 7: MILESTONE 5 — HERE EXPLORE (BETA) (DUAL-ORIENTATION)          -->
+        <!-- ===================================================================== -->
+        <Grid x:Name="ExploreViewRoot" Visibility="Collapsed" Background="#000000">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="36" />
+            </Grid.RowDefinitions>
+
+            <!-- Named Suite Pivot Strip (explore active) -->
+            <ScrollViewer x:Name="ExploreSuitePivotStrip" Grid.Row="0" Background="#0D1117" Padding="16,4,16,2" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
+                    <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Dual-Orientation Body: Stacked in Portrait / Side-by-Side Split in Landscape -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="ExploreColLeft" Width="*" />
+                    <ColumnDefinition x:Name="ExploreColRight" Width="0" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- Contextual Time-of-Day Header -->
+                <Grid Grid.Row="0" Grid.ColumnSpan="2" Background="#0D1117" Padding="16,10" BorderBrush="#1F2630" BorderThickness="0,0,0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock x:Name="ExploreGreetingText" Text="Good morning" FontSize="28" FontWeight="ExtraLight" Foreground="#FFFFFF" />
+                        <TextBlock x:Name="ExploreContextSubText" Text="HERE Explore • Tap a Metro tile to discover places nearby" FontSize="12" Foreground="#49D1C5" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border CornerRadius="6" BorderBrush="#49D1C5" BorderThickness="1.5" Margin="4,0">
+                            <Button Content="LiveSight" Padding="10,6" Background="#16181C" BorderThickness="0" Foreground="#49D1C5" FontSize="12" FontWeight="SemiBold" Click="OpenLiveSight_Click" />
+                        </Border>
+                        <Border CornerRadius="6" BorderBrush="#FFFFFF" BorderThickness="1.5" Margin="4,0">
+                            <Button Content="Place Tag" Padding="10,6" Background="#16181C" BorderThickness="0" Foreground="#FFFFFF" FontSize="12" FontWeight="SemiBold" Click="OpenPlaceTag_Click" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Left/Top: Authentic Metro Category Tiles (2x4 Grid) -->
+                <ScrollViewer x:Name="ExploreTilesHost" Grid.Row="1" Grid.Column="0" VerticalScrollBarVisibility="Auto" Padding="14,12,14,12">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="74" />
+                                <RowDefinition Height="74" />
+                                <RowDefinition Height="74" />
+                                <RowDefinition Height="74" />
+                            </Grid.RowDefinitions>
+                            <Button Grid.Row="0" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#D96B00" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Eat &amp; Drink" Tag="restaurant hotel cafe food" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="0" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#124191" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Fuel" Tag="petrol pump fuel station" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="1" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#008A84" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Hotels &amp; Stay" Tag="hotel lodge resort" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="1" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#B80F0A" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Hospitals" Tag="hospital clinic pharmacy" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="2" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#2E7D32" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="ATM" Tag="bank atm" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="2" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#1B6EC2" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Transit &amp; Rail" Tag="bus stand railway station" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="3" Grid.Column="0" Margin="0,0,5,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#6A1B9A" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Shopping" Tag="market supermarket mall" Click="ExploreCategory_Click" />
+                            <Button Grid.Row="3" Grid.Column="1" Margin="5,0,0,8" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Bottom" Padding="12,8" Background="#37474F" Foreground="#FFFFFF" FontSize="16" FontWeight="SemiBold" BorderThickness="0" Content="Sights &amp; Parks" Tag="temple park landmark" Click="ExploreCategory_Click" />
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Bottom (Portrait) / Right (Landscape): Live Discovery Results -->
+                <ScrollViewer x:Name="ExploreResultsHost" Grid.Row="2" Grid.Column="0" MaxHeight="260" VerticalScrollBarVisibility="Auto" Background="#0A0D12" Padding="14,10,14,12">
+                    <StackPanel>
+                        <TextBlock x:Name="ExploreResultsStatusText" Text="Select any tile above to discover nearby places." FontSize="13" Foreground="#49D1C5" Margin="0,0,0,8" TextWrapping="Wrap" />
+                        <StackPanel x:Name="ExploreResultsStack" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+
+            <!-- Invisible Bottom-Bar Horizontal Swipe Strip -->
+            <Grid Grid.Row="2" Background="#000000" ManipulationMode="TranslateX,System" ManipulationCompleted="SuiteBottomBar_ManipulationCompleted" />
+        </Grid>
+
+        <!-- ===================================================================== -->
+        <!-- MILESTONE 5 — NOKIA PLACE TAG (CAMERA + METRO POSTCARD STAMPER)       -->
+        <!-- ===================================================================== -->
+        <Grid x:Name="PlaceTagOverlay" Visibility="Collapsed" Background="#000000">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="PlaceTagColLeft" Width="*" />
+                <ColumnDefinition x:Name="PlaceTagColRight" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Named Suite Pivot Strip -->
+            <ScrollViewer x:Name="PlaceTagSuitePivotStrip" Grid.Row="0" Grid.ColumnSpan="2" Background="#16181C" Padding="16,4,16,2" HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="maps" Tag="map" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="drive+" Tag="drive" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="transit" Tag="transit" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="explore" Tag="explore" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#49D1C5" FontSize="17" FontWeight="SemiBold" Click="SuiteTabNav_Click" />
+                    <Button Content="offline" Tag="offline" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="settings" Tag="settings" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                    <Button Content="about" Tag="about" Padding="0,6,18,6" Background="Transparent" BorderThickness="0" Foreground="#7A7F88" FontSize="17" FontWeight="Light" Click="SuiteTabNav_Click" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Top Header -->
+            <Grid Grid.Row="1" Grid.ColumnSpan="2" Background="#16181C" Padding="10,6">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Width="36" Height="36" Padding="0" Background="Transparent" BorderThickness="0" Content="&#x2190;" Foreground="#FFFFFF" FontSize="20" Click="ClosePlaceTag_Click" />
+                    <StackPanel Margin="8,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="Nokia Place Tag" FontSize="17" FontWeight="SemiBold" Foreground="#FFFFFF" />
+                        <TextBlock x:Name="PlaceTagStatusText" Text="Ready to stamp location postcard" FontSize="11" Foreground="#49D1C5" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+
+            <!-- Live Camera Viewfinder + Live Metro Postcard Stamp Preview -->
+            <Grid Grid.Row="2" Grid.Column="0" Background="#0A0D10">
+                <CaptureElement x:Name="PlaceTagPreview" Stretch="UniformToFill" />
+                <Border x:Name="PlaceTagStampPreview" VerticalAlignment="Bottom" Margin="14,0,14,14" Padding="14,10" Background="#CC16181C" BorderBrush="#49D1C5" BorderThickness="3,0,0,0">
+                    <StackPanel>
+                        <TextBlock x:Name="PlaceTagTitleText" Text="Locating..." FontSize="20" FontWeight="SemiBold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="PlaceTagSubText" Text="Sakli, Maharashtra, India" FontSize="13" Foreground="#49D1C5" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="PlaceTagStampTimeText" Text="0.0000, 0.0000" FontSize="11" Foreground="#B8C0C8" Margin="0,2,0,0" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Controls (Bottom in Portrait / Right Sidebar in Landscape) -->
+            <Grid x:Name="PlaceTagControlsHost" Grid.Row="3" Grid.Column="0" Background="#16181C" Padding="14,10">
+                <StackPanel VerticalAlignment="Center">
+                    <Button x:Name="PlaceTagStyleBtn" Content="Style: Metro Dark" HorizontalAlignment="Stretch" Padding="10,8" Margin="0,0,0,8" Background="#242830" Foreground="#FFFFFF" BorderBrush="#49D1C5" BorderThickness="1" Click="PlaceTagStyleCycle_Click" />
+                    <Button x:Name="PlaceTagShutterBtn" Content="Capture &amp; Save to Camera Roll" HorizontalAlignment="Stretch" Padding="12,12" Background="#49D1C5" Foreground="#000000" FontSize="15" FontWeight="SemiBold" BorderThickness="0" Click="PlaceTagCapture_Click" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Invisible Bottom-Bar Horizontal Swipe -->
+            <Grid Grid.Row="4" Grid.ColumnSpan="2" Height="36" Background="#000000" ManipulationMode="TranslateX,System" ManipulationCompleted="SuiteBottomBar_ManipulationCompleted" />
         </Grid>
 
     </Grid>

@@ -39,9 +39,9 @@
 - [ ] Side-by-side horizontal Time-Block route comparison + vertical `JOURNEY DETAILS` timeline + per-leg walking map & steps
 
 ## Milestone 5 (`Milestone 5`) — HERE City Lens / LiveSight AR, HERE Explore & Nokia Place Tag
-- [ ] **LiveSight AR**: Figure-8 compass calibration, Tilt-to-AR split-screen dome, color-coded black AR POI cards, top-left radar, `||` pause, Sightline filter, swipe-up `places`, graceful fallback on devices without compass/gyro
-- [ ] **HERE Explore (Beta)**: Time-of-day contextual discovery hub (Morning/Afternoon/Evening/Late Night), customizable Metro category tiles, List/Map/LiveSight toggle
-- [ ] **Nokia Place Tag**: Full-bleed `MediaCapture` camera + Reverse Geocode v7 + `WriteableBitmap` Metro postcard photo stamping to Camera Roll
+- [x] **LiveSight AR**: Figure-8 compass calibration, Tilt-to-AR split-screen dome, color-coded black AR POI cards, top-left radar, `||` pause, Sightline filter, swipe-up `places`, graceful fallback on devices without compass/gyro
+- [x] **HERE Explore (Beta)**: Time-of-day contextual discovery hub (Morning/Afternoon/Evening/Late Night), customizable Metro category tiles, List/Map/LiveSight toggle
+- [x] **Nokia Place Tag**: Full-bleed `MediaCapture` camera + Reverse Geocode v7 + `WriteableBitmap` Metro postcard photo stamping to Camera Roll
 
 ## Milestone 6 (`Milestone 6`) — HERE Auto, HERE Auto Companion & Dual-Mode ELM327 OBD-II
 - [ ] Landscape **Auto Home Hub** (`#124191`) + Split-Screen driving UI with permanent left vertical dark icon rail
