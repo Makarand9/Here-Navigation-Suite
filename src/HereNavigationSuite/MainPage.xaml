@@ -1078,11 +1078,11 @@
                             <Grid.RenderTransform>
                                 <CompositeTransform x:Name="DriveLiveTransform" />
                             </Grid.RenderTransform>
-                            <Canvas x:Name="DriveTileCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
-                            <Canvas x:Name="DriveOverlayTileCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
-                            <Canvas x:Name="DriveRouteCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                            <Canvas x:Name="DriveTileCanvas" Canvas.ZIndex="1" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                            <Canvas x:Name="DriveOverlayTileCanvas" Canvas.ZIndex="2" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                            <Canvas x:Name="DriveRouteCanvas" Canvas.ZIndex="10" HorizontalAlignment="Left" VerticalAlignment="Top" />
                             <!-- GPS Chevron INSIDE DriveTransformHost so it sticks 100% to real GPS lat/lon on zoom-out & pan! -->
-                            <Canvas x:Name="DriveChevronCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
+                            <Canvas x:Name="DriveChevronCanvas" Canvas.ZIndex="20" HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False">
                                 <Canvas x:Name="DriveChevronGroup" Width="38" Height="44">
                                     <Polygon Points="19,0 38,43 19,32 0,43" Fill="#FFFFFF" Stroke="#44000000" StrokeThickness="1.2" />
                                     <Polygon Points="19,5 19,29 5,38" Fill="#439E21" />
@@ -1659,11 +1659,11 @@
                                         <TextBlock x:Name="RsHighwaysState" Text="Yes" FontSize="13" Foreground="#A6A6A6" Margin="0,-2,0,0" />
                                     </StackPanel>
                                     <Button Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="DriveRouteToggle_Click" Tag="motorways">
-                                        <Grid Width="56" Height="28">
+                                        <Grid Width="74" Height="32">
                                             <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                                <Rectangle x:Name="RsHighwaysFill" Margin="2" Fill="#5A7FA3" Visibility="Visible" />
+                                                <Rectangle x:Name="RsHighwaysFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
                                             </Border>
-                                            <Border x:Name="RsHighwaysThumb" Width="12" Height="28" HorizontalAlignment="Right" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2,0,0,0" />
+                                            <Border x:Name="RsHighwaysThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
                                         </Grid>
                                     </Button>
                                 </Grid>
@@ -1686,11 +1686,11 @@
                                         <TextBlock x:Name="RsTollsState" Text="Yes" FontSize="13" Foreground="#A6A6A6" Margin="0,-2,0,0" />
                                     </StackPanel>
                                     <Button Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="DriveRouteToggle_Click" Tag="tolls">
-                                        <Grid Width="56" Height="28">
+                                        <Grid Width="74" Height="32">
                                             <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                                <Rectangle x:Name="RsTollsFill" Margin="2" Fill="#5A7FA3" Visibility="Visible" />
+                                                <Rectangle x:Name="RsTollsFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
                                             </Border>
-                                            <Border x:Name="RsTollsThumb" Width="12" Height="28" HorizontalAlignment="Right" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2,0,0,0" />
+                                            <Border x:Name="RsTollsThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
                                         </Grid>
                                     </Button>
                                 </Grid>
@@ -1712,11 +1712,11 @@
                                         <TextBlock x:Name="RsFerriesState" Text="Yes" FontSize="13" Foreground="#A6A6A6" Margin="0,-2,0,0" />
                                     </StackPanel>
                                     <Button Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="DriveRouteToggle_Click" Tag="ferries">
-                                        <Grid Width="56" Height="28">
+                                        <Grid Width="74" Height="32">
                                             <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                                <Rectangle x:Name="RsFerriesFill" Margin="2" Fill="#5A7FA3" Visibility="Visible" />
+                                                <Rectangle x:Name="RsFerriesFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
                                             </Border>
-                                            <Border x:Name="RsFerriesThumb" Width="12" Height="28" HorizontalAlignment="Right" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2,0,0,0" />
+                                            <Border x:Name="RsFerriesThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
                                         </Grid>
                                     </Button>
                                 </Grid>
@@ -1736,11 +1736,11 @@
                                         <TextBlock x:Name="RsTunnelsState" Text="Yes" FontSize="13" Foreground="#A6A6A6" Margin="0,-2,0,0" />
                                     </StackPanel>
                                     <Button Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="DriveRouteToggle_Click" Tag="tunnels">
-                                        <Grid Width="56" Height="28">
+                                        <Grid Width="74" Height="32">
                                             <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                                <Rectangle x:Name="RsTunnelsFill" Margin="2" Fill="#5A7FA3" Visibility="Visible" />
+                                                <Rectangle x:Name="RsTunnelsFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
                                             </Border>
-                                            <Border x:Name="RsTunnelsThumb" Width="12" Height="28" HorizontalAlignment="Right" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2,0,0,0" />
+                                            <Border x:Name="RsTunnelsThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
                                         </Grid>
                                     </Button>
                                 </Grid>
@@ -1911,11 +1911,11 @@
                                     </StackPanel>
                                 </Button>
                                 <Button HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="ToggleSpeedAlert_Click">
-                                    <Grid Width="56" Height="28">
+                                    <Grid Width="74" Height="32">
                                         <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                            <Rectangle x:Name="DsSpeedAlertFill" Margin="2" Fill="#5A7FA3" Visibility="Visible" />
+                                            <Rectangle x:Name="DsSpeedAlertFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
                                         </Border>
-                                        <Border x:Name="DsSpeedAlertThumb" Width="12" Height="28" HorizontalAlignment="Right" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2,0,0,0" />
+                                        <Border x:Name="DsSpeedAlertThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
                                     </Grid>
                                 </Button>
                             </Grid>
@@ -1927,11 +1927,11 @@
                                     <TextBlock x:Name="DriveLandmarksValText" Text="Show on 3D map" FontSize="14" Foreground="#A6A6A6" />
                                 </StackPanel>
                                 <Button HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="Toggle3DLandmarks_Click">
-                                    <Grid Width="56" Height="28">
+                                    <Grid Width="74" Height="32">
                                         <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                            <Rectangle x:Name="DsLandmarksFill" Margin="2" Fill="#5A7FA3" Visibility="Visible" />
+                                            <Rectangle x:Name="DsLandmarksFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
                                         </Border>
-                                        <Border x:Name="DsLandmarksThumb" Width="12" Height="28" HorizontalAlignment="Right" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2,0,0,0" />
+                                        <Border x:Name="DsLandmarksThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
                                     </Grid>
                                 </Button>
                             </Grid>
@@ -2015,7 +2015,14 @@
                     <!-- Offline Mode Toggle right on Offline Maps page -->
                     <Grid Margin="0,0,0,14">
                         <TextBlock x:Name="OfflineUseToggleText" Text="Use downloaded maps offline: Off" FontSize="15" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                        <Button x:Name="OfflineUseToggleBtn" HorizontalAlignment="Right" Content="Toggle" Padding="14,6" Background="#1F1F1F" Foreground="#FFFFFF" BorderBrush="#FFFFFF" BorderThickness="1.5" Click="OfflineUseToggle_Click" />
+                        <Button x:Name="OfflineUseToggleBtn" HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="OfflineUseToggle_Click">
+                            <Grid Width="74" Height="32">
+                                <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                    <Rectangle x:Name="OfflineUseTrackFill" Margin="2" Fill="#1BA1E2" Visibility="Collapsed" />
+                                </Border>
+                                <Border x:Name="OfflineUseThumb" Width="14" Height="32" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
+                            </Grid>
+                        </Button>
                     </Grid>
 
                     <!-- Current Area 1-Tap Pack -->
@@ -2683,13 +2690,13 @@
                                 <TextBlock Text="Use my location" FontSize="14" FontWeight="Light" Foreground="#8E8E8E" Margin="0,4,0,4" />
                                 <Grid Margin="0,0,0,12">
                                     <TextBlock x:Name="TransitUseLocStatusText" Text="On" FontSize="22" FontWeight="Light" Foreground="#FFFFFF" VerticalAlignment="Center" />
-                                    <Button HorizontalAlignment="Right" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitUseLocToggle_Click">
-                                        <Border Width="64" Height="28" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
-                                            <Grid>
-                                                <Rectangle x:Name="TransitUseLocFill" Fill="#5A7FA3" Margin="2,2,16,2" />
-                                                <Rectangle x:Name="TransitUseLocThumb" Width="14" Fill="#FFFFFF" HorizontalAlignment="Right" />
-                                            </Grid>
-                                        </Border>
+                                    <Button HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="TransitUseLocToggle_Click">
+                                        <Grid Width="74" Height="32">
+                                            <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                                <Rectangle x:Name="TransitUseLocFill" Margin="2" Fill="#1BA1E2" Visibility="Visible" />
+                                            </Border>
+                                            <Border x:Name="TransitUseLocThumb" Width="14" Height="32" HorizontalAlignment="Right" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
+                                        </Grid>
                                     </Button>
                                 </Grid>
                             </StackPanel>
@@ -2813,10 +2820,13 @@
                             <TextBlock Text="Offline Maps: Maharashtra" FontSize="16" FontWeight="Light" Foreground="#FFFFFF" />
                             <TextBlock x:Name="LiveSightStorageText" Text="Storage: Internal (0.0 MB used)" FontSize="12" Foreground="#8C949E" />
                         </StackPanel>
-                        <Button HorizontalAlignment="Right" Padding="0" Background="Transparent" BorderThickness="0" Click="OfflineUseToggle_Click">
-                            <Border x:Name="LsOfflinePill" Width="54" Height="26" CornerRadius="13" Background="#49D1C5" Padding="3">
-                                <Ellipse x:Name="LsOfflineThumb" Width="20" Height="20" Fill="#FFFFFF" HorizontalAlignment="Right" />
-                            </Border>
+                        <Button HorizontalAlignment="Right" VerticalAlignment="Center" Padding="0" Background="Transparent" BorderThickness="0" Click="OfflineUseToggle_Click">
+                            <Grid Width="74" Height="32">
+                                <Border Height="24" VerticalAlignment="Center" BorderBrush="#FFFFFF" BorderThickness="2" Background="#000000">
+                                    <Rectangle x:Name="LsOfflineTrackFill" Margin="2" Fill="#1BA1E2" Visibility="Collapsed" />
+                                </Border>
+                                <Border x:Name="LsOfflineThumb" Width="14" Height="32" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#FFFFFF" BorderBrush="#000000" BorderThickness="2" />
+                            </Grid>
                         </Button>
                     </Grid>
 

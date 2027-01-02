@@ -1171,6 +1171,9 @@ namespace HereNavigationSuite
 
                 // Exact anchorYRatio = 0.80 matches DrivePlaneProjection.CenterOfRotationY & Chevron!
                 DrawClippedRoute(DriveRouteCanvas, _activeRoute.PolylinePoints, _driveLat, _driveLon, _driveZoom, w, h, 0.80, false);
+                DriveRouteCanvas.InvalidateMeasure();
+                DriveRouteCanvas.InvalidateArrange();
+                DiagLog.Info("DRIVE_ROUTE", "Drawn route children=" + DriveRouteCanvas.Children.Count + " 3D=" + AppSettings.Drive3DMode);
 
                 // Checkered finish flag at route destination
                 double[] lastPt = _activeRoute.PolylinePoints[_activeRoute.PolylinePoints.Count - 1];
@@ -1262,20 +1265,14 @@ namespace HereNavigationSuite
             bool is3D = AppSettings.Drive3DMode;
             double h = DriveMapViewport != null && DriveMapViewport.ActualHeight > 20 ? DriveMapViewport.ActualHeight : 440.0;
 
-            DrivePerspectiveHost.Margin = is3D ? new Thickness(-160, -180, -160, 0) : new Thickness(0);
-            DriveTransformHost.Margin = is3D ? new Thickness(160, 180, 160, 0) : new Thickness(0);
-            if (is3D)
-            {
-                DrivePlaneProjection.RotationX = -42.0;
-                DrivePlaneProjection.CenterOfRotationY = (180.0 + 0.80 * h) / (180.0 + h);
-                DrivePerspectiveHost.Projection = DrivePlaneProjection;
-            }
-            else
-            {
-                DrivePlaneProjection.RotationX = 0.0;
-                DrivePerspectiveHost.Projection = null;
-            }
-            DrivePerspectiveHost.UpdateLayout();
+            // Keep overscan margins CONSTANT & PlaneProjection permanently attached so W10M Direct2D NEVER tears down DriveRouteCanvas on 2D/3D compass toggle!
+            DrivePerspectiveHost.Margin = new Thickness(-160, -180, -160, 0);
+            DriveTransformHost.Margin = new Thickness(160, 180, 160, 0);
+            DrivePlaneProjection.CenterOfRotationX = 0.5;
+            DrivePlaneProjection.CenterOfRotationY = (180.0 + 0.80 * h) / (180.0 + h);
+            DrivePlaneProjection.RotationX = is3D ? -42.0 : 0.0;
+            if (DrivePerspectiveHost.Projection == null) DrivePerspectiveHost.Projection = DrivePlaneProjection;
+            DiagLog.Info("DRIVE_3D", "Mode=" + (is3D ? "3D" : "2D") + " rotX=" + DrivePlaneProjection.RotationX);
 
             if (DriveSkyHorizonOverlay != null)
             {
@@ -4797,7 +4794,9 @@ namespace HereNavigationSuite
             if (LiveSightStatusText != null) LiveSightStatusText.Text = "Starting camera & scanning nearby " + filter + "...";
             DiagLog.Info("LIVESIGHT", "Launching LiveSight AR filter=" + filter);
 
-            if (LsOfflinePill != null) LsOfflinePill.Background = new SolidColorBrush(AppSettings.UseAppOffline ? Color.FromArgb(255, 73, 209, 197) : Color.FromArgb(255, 70, 74, 80));
+            if (OfflineUseTrackFill != null) OfflineUseTrackFill.Visibility = AppSettings.UseAppOffline ? Visibility.Visible : Visibility.Collapsed;
+            if (OfflineUseThumb != null) OfflineUseThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (LsOfflineTrackFill != null) LsOfflineTrackFill.Visibility = AppSettings.UseAppOffline ? Visibility.Visible : Visibility.Collapsed;
             if (LsOfflineThumb != null) LsOfflineThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             try { var st = await TileCacheService.GetCacheStatsAsync(); if (LiveSightStorageText != null) LiveSightStorageText.Text = string.Format(CultureInfo.InvariantCulture, "Storage: Internal ({0:F1} MB • {1} tiles)", st.Item2 / (1024.0 * 1024.0), st.Item1); } catch (Exception exSt) { DiagLog.Warn("LIVESIGHT", exSt.Message); }
             await StartLiveSightCameraAsync();
@@ -5036,7 +5035,13 @@ namespace HereNavigationSuite
             AppSettings.UseAppOffline = !AppSettings.UseAppOffline;
             if (OfflineUseToggleText != null)
                 OfflineUseToggleText.Text = "Use downloaded maps offline: " + (AppSettings.UseAppOffline ? "On" : "Off");
-            if (LsOfflinePill != null) LsOfflinePill.Background = new SolidColorBrush(AppSettings.UseAppOffline ? Color.FromArgb(255, 73, 209, 197) : Color.FromArgb(255, 70, 74, 80));
+            if (OfflineUseTrackFill != null) OfflineUseTrackFill.Visibility = AppSettings.UseAppOffline ? Visibility.Visible : Visibility.Collapsed;
+            if (OfflineUseThumb != null) OfflineUseThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (LsOfflineTrackFill != null) LsOfflineTrackFill.Visibility = AppSettings.UseAppOffline ? Visibility.Visible : Visibility.Collapsed;
+            if (LsOfflineThumb != null) LsOfflineThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (OfflineUseTrackFill != null) OfflineUseTrackFill.Visibility = AppSettings.UseAppOffline ? Visibility.Visible : Visibility.Collapsed;
+            if (OfflineUseThumb != null) OfflineUseThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            if (LsOfflineTrackFill != null) LsOfflineTrackFill.Visibility = AppSettings.UseAppOffline ? Visibility.Visible : Visibility.Collapsed;
             if (LsOfflineThumb != null) LsOfflineThumb.HorizontalAlignment = AppSettings.UseAppOffline ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             SyncUiFromSettings();
             ShowToastAsync(AppSettings.UseAppOffline ? "Offline maps mode ON" : "Online maps mode ON");
@@ -5823,19 +5828,42 @@ namespace HereNavigationSuite
                 Grid.SetColumn(nameBtn, 0);
                 rowGrid.Children.Add(nameBtn);
 
+                bool toggleOn = isDownloaded || isDownloading;
+                var toggleGrid = new Grid { Width = 74, Height = 32 };
+                var trackBorder = new Border
+                {
+                    Height = 24,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    BorderBrush = new SolidColorBrush(Colors.White),
+                    BorderThickness = new Thickness(2),
+                    Background = new SolidColorBrush(Colors.Black)
+                };
+                trackBorder.Child = new Rectangle
+                {
+                    Margin = new Thickness(2),
+                    Fill = new SolidColorBrush(Color.FromArgb(0xFF, 0x1B, 0xA1, 0xE2)),
+                    Visibility = toggleOn ? Visibility.Visible : Visibility.Collapsed
+                };
+                var thumbBorder = new Border
+                {
+                    Width = 14,
+                    Height = 32,
+                    HorizontalAlignment = toggleOn ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Background = new SolidColorBrush(Colors.White),
+                    BorderBrush = new SolidColorBrush(Colors.Black),
+                    BorderThickness = new Thickness(2)
+                };
+                toggleGrid.Children.Add(trackBorder);
+                toggleGrid.Children.Add(thumbBorder);
+
                 var dlBtn = new Button
                 {
                     VerticalAlignment = VerticalAlignment.Center,
-                    Padding = new Thickness(12, 6, 12, 6),
-                    BorderThickness = new Thickness(1),
-                    FontSize = 12,
-                    FontWeight = Windows.UI.Text.FontWeights.SemiBold,
-                    Content = isDownloading ? "Stop" : (isDownloaded ? "Offline" : "Download"),
-                    Background = new SolidColorBrush(isDownloading
-                        ? Color.FromArgb(0xFF, 0x9D, 0x03, 0x0F)
-                        : (isDownloaded ? Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5) : Color.FromArgb(0xFF, 0x12, 0x41, 0x91))),
-                    Foreground = new SolidColorBrush(isDownloaded ? Colors.Black : Colors.White),
-                    BorderBrush = new SolidColorBrush(isDownloaded ? Color.FromArgb(0xFF, 0x49, 0xD1, 0xC5) : Colors.White)
+                    Padding = new Thickness(0),
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Content = toggleGrid
                 };
                 dlBtn.Click += async (s2, e2) =>
                 {
@@ -5856,6 +5884,14 @@ namespace HereNavigationSuite
             {
                 if (_offlineRegionCts != null) _offlineRegionCts.Cancel();
                 _activeDownloadRegionId = null;
+                RenderOfflineHierarchyLevel();
+                return;
+            }
+            if (_downloadedRegionIds.Contains(node.Id))
+            {
+                _downloadedRegionIds.Remove(node.Id);
+                if (OfflineStatusText != null) OfflineStatusText.Text = node.Name + " offline toggle turned Off.";
+                DiagLog.Info("OFFLINE", "Hierarchy region toggled Off: " + node.Name);
                 RenderOfflineHierarchyLevel();
                 return;
             }
