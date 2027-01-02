@@ -529,25 +529,40 @@ namespace HereNavigationSuite
             AppSettings.MapStyle = "day";
             UpdateStyleTileSelectionVisuals();
             MapOptionsNoteText.Text = "";
-            await RenderActiveMapOrDriveAsync();
+            MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
+            SearchOverlay.Visibility = Visibility.Collapsed;
+            CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
+            DiagLog.Info("LAYERS", "Selected Simple Map -> closing overlays & returning to HERE Maps");
+            SwitchActiveView("map");
+            await RenderMapAsync();
         }
 
         private async void StyleSatBtn_Click(object sender, RoutedEventArgs e)
         {
             AppSettings.MapStyle = "satellite";
             UpdateStyleTileSelectionVisuals();
-            MapOptionsNoteText.Text = AppSettings.ShowStreetLabels
-                ? "Satellite imagery + street & city labels active."
-                : "Satellite imagery only (enable labels above to overlay street names).";
-            await RenderActiveMapOrDriveAsync();
+            MapOptionsNoteText.Text = "";
+            MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
+            SearchOverlay.Visibility = Visibility.Collapsed;
+            CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
+            DiagLog.Info("LAYERS", "Selected Satellite -> closing overlays & returning to HERE Maps");
+            SwitchActiveView("map");
+            await RenderMapAsync();
         }
 
         private async void StyleNightBtn_Click(object sender, RoutedEventArgs e)
         {
-            AppSettings.MapStyle = "night";
-            UpdateStyleTileSelectionVisuals();
-            MapOptionsNoteText.Text = "True Dark Night LUT active on all providers (online & cached offline).";
-            await RenderActiveMapOrDriveAsync();
+            MapOptionsOverlay.Visibility = Visibility.Collapsed;
+            MapAppBarMenuDrawer.Visibility = Visibility.Collapsed;
+            SearchOverlay.Visibility = Visibility.Collapsed;
+            CollectionsOverlay.Visibility = Visibility.Collapsed;
+            MapChromeLayer.Visibility = Visibility.Visible;
+            DiagLog.Info("LAYERS", "Selected LiveSight -> closing overlays & launching HERE LiveSight AR");
+            await LaunchLiveSightAsync("all");
         }
 
         private async void ShowStreetLabelsCheck_Changed(object sender, RoutedEventArgs e)

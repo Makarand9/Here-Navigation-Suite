@@ -443,7 +443,7 @@ namespace HereNavigationSuite.Services
             {
                 string escaped = EscapeOverpassRegex(q);
                 string ovQuery = string.Format(CultureInfo.InvariantCulture,
-                    "[out:json][timeout:8];nwr["name"~"{0}",i](around:20000,{1:F5},{2:F5});out center 40;",
+                    "[out:json][timeout:8];nwr[\"name\"~\"{0}\",i](around:20000,{1:F5},{2:F5});out center 40;",
                     escaped, biasLat, biasLon);
                 string ovUrl = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(ovQuery);
                 string json = await Http.GetStringAsync(ovUrl);
