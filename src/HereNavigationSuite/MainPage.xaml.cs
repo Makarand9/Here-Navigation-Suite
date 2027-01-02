@@ -6020,7 +6020,6 @@ namespace HereNavigationSuite
         private readonly Stack<OfflineRegionNode> _offlineNavStack = new Stack<OfflineRegionNode>();
         private string _offlineSearchQuery = "";
         private string _activeDownloadRegionId = null;
-        private CancellationTokenSource _offlineRegionCts = null;
         private readonly HashSet<string> _downloadedRegionIds = new HashSet<string>();
 
         private void EnsureOfflineHierarchyData()
