@@ -285,7 +285,17 @@ namespace HereNavigationSuite
 
             if (view == "map")
             {
+                ApplyViewportClips();
+                UpdateMapClearButtonVisibility();
                 await RenderMapAsync();
+                var _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+                {
+                    if (_activeView == "map")
+                    {
+                        ApplyViewportClips();
+                        await RenderMapAsync();
+                    }
+                });
             }
             else if (view == "drive")
             {
@@ -2106,6 +2116,7 @@ namespace HereNavigationSuite
                 ? new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xD5, 0x4F))
                 : new SolidColorBrush(Colors.White);
             PlaceCalloutCard.Visibility = Visibility.Visible;
+            UpdateMapClearButtonVisibility();
         }
 
         private async void DismissCalloutBtn_Click(object sender, RoutedEventArgs e)
@@ -2114,17 +2125,37 @@ namespace HereNavigationSuite
             await RenderMapAsync();
         }
 
+        private void UpdateMapClearButtonVisibility()
+        {
+            bool hasActive = (_activeRoute != null && _activeRoute.Success) || _selectedPlace != null || (_candidateRoutes != null && _candidateRoutes.Count > 0);
+            if (MapSearchClearBtn != null)
+            {
+                MapSearchClearBtn.Visibility = hasActive ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (MapFloatingSearchText != null)
+            {
+                MapFloatingSearchText.Text = (_selectedPlace != null && !string.IsNullOrWhiteSpace(_selectedPlace.Title))
+                    ? _selectedPlace.Title
+                    : "Search places or addresses...";
+            }
+        }
+
         private void ClearActiveRouteAndPlace()
         {
             _selectedPlace = null;
             _activeRoute = null;
             _candidateRoutes.Clear();
+            if (_routeWaypoints != null) _routeWaypoints.Clear();
             _selectedRouteIndex = 0;
             _navActive = false;
             PlaceCalloutCard.Visibility = Visibility.Collapsed;
             if (MapRoutePreviewCard != null) MapRoutePreviewCard.Visibility = Visibility.Collapsed;
             MapRoutePillsBar.Visibility = Visibility.Collapsed;
             AltRoutesStack.Children.Clear();
+            if (MapRouteCanvas != null) MapRouteCanvas.Children.Clear();
+            if (DriveRouteOverlay3D != null) DriveRouteOverlay3D.Children.Clear();
+            if (SearchInputBox != null) SearchInputBox.Text = "";
+            UpdateMapClearButtonVisibility();
             LiveTileService.ClearToLogo();
         }
 
@@ -2990,6 +3021,20 @@ namespace HereNavigationSuite
                 };
                 AltRoutesStack.Children.Add(pill);
             }
+            var clearPill = new Button
+            {
+                Content = "✕ Clear",
+                FontSize = 11,
+                FontWeight = Windows.UI.Text.FontWeights.SemiBold,
+                Padding = new Thickness(10, 5, 10, 5),
+                Margin = new Thickness(0, 0, 4, 0),
+                Background = new SolidColorBrush(Color.FromArgb(0xEE, 0x9D, 0x03, 0x0F)),
+                Foreground = new SolidColorBrush(Colors.White),
+                BorderThickness = new Thickness(0)
+            };
+            clearPill.Click += ClearRoute_Click;
+            AltRoutesStack.Children.Add(clearPill);
+            UpdateMapClearButtonVisibility();
         }
 
         private string GetManeuverArrow(string action)
@@ -3331,10 +3376,9 @@ namespace HereNavigationSuite
         private async void DriveStopBtn_Click(object sender, RoutedEventArgs e)
         {
             CloseAllDriveOverlays();
-            _navActive = false;
-            _activeRoute = null;
-            if (DriveRouteOverlay3D != null) DriveRouteOverlay3D.Children.Clear();
-            LiveTileService.ClearToLogo();
+            ClearActiveRouteAndPlace();
+            if (DriveBarEndNavBtn != null) DriveBarEndNavBtn.Visibility = Visibility.Collapsed;
+            if (DriveLandEndNavBtn != null) DriveLandEndNavBtn.Visibility = Visibility.Collapsed;
             DriveTurnDistText.Text = "Ready";
             DriveLandDistText.Text = "Ready";
             DriveLandBoxDistText.Text = "Ready";

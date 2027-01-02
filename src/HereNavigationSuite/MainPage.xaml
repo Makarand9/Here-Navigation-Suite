@@ -28,7 +28,7 @@
                         <Setter Target="MapBottomAppBar.Height" Value="NaN" />
                         <Setter Target="MapBottomAppBar.Width" Value="64" />
                         <Setter Target="MapAppBarIconsPanel.Orientation" Value="Vertical" />
-                        <Setter Target="MapRoutePillsBar.Margin" Value="16,12,76,0" />
+                        <Setter Target="MapRoutePillsBar.Margin" Value="14,60,14,0" />
                         <Setter Target="AppBarMoreBtn.HorizontalAlignment" Value="Center" />
                         <Setter Target="AppBarMoreBtn.VerticalAlignment" Value="Bottom" />
                         <Setter Target="AppBarMoreBtn.Margin" Value="0,0,0,6" />
@@ -142,18 +142,18 @@
                       PointerMoved="MapViewport_PointerMoved"
                       PointerReleased="MapViewport_PointerReleased"
                       PointerCanceled="MapViewport_PointerCanceled">
-                    <Grid x:Name="MapTransformHost" CacheMode="BitmapCache" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
+                    <Grid x:Name="MapTransformHost" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
                         <Grid.RenderTransform>
                             <CompositeTransform x:Name="MapLiveTransform" />
                         </Grid.RenderTransform>
-                        <!-- 1. Base Tile Canvas -->
-                        <Canvas x:Name="MapTileCanvas" />
+                        <!-- 1. Base Tile Canvas (Zero BitmapCache so W10M Adreno GPU never blanks tiles on rotate/switch!) -->
+                        <Canvas x:Name="MapTileCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
                         <!-- 2. Overlay Tile Canvas (Satellite Roads + Labels + Traffic) -->
-                        <Canvas x:Name="MapOverlayTileCanvas" />
+                        <Canvas x:Name="MapOverlayTileCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
                         <!-- 3. Route Polyline Canvas (Always ON TOP of Base + Satellite Labels!) -->
-                        <Canvas x:Name="MapRouteCanvas" />
+                        <Canvas x:Name="MapRouteCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
                         <!-- 4. GPS Blue/Green Halo + Pin Marker Canvas -->
-                        <Canvas x:Name="MapMarkerCanvas" />
+                        <Canvas x:Name="MapMarkerCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
                     </Grid>
                 </Grid>
 
@@ -164,13 +164,23 @@
                             VerticalAlignment="Top" HorizontalAlignment="Stretch"
                             Margin="14,12,14,0" Height="42"
                             CornerRadius="8" Background="#E630302E" BorderBrush="#33FFFFFF" BorderThickness="1">
-                        <Button HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                Padding="12,0" Background="Transparent" BorderThickness="0" Click="AppBarSearchBtn_Click">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="&#x2315;" FontSize="17" Foreground="#49D1C5" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                <TextBlock Text="Search places or addresses..." FontSize="15" FontWeight="Light" Foreground="#C8C8C6" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Padding="12,0" Background="Transparent" BorderThickness="0" Click="AppBarSearchBtn_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#x2315;" FontSize="17" Foreground="#49D1C5" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="MapFloatingSearchText" Text="Search places or addresses..." FontSize="15" FontWeight="Light" Foreground="#C8C8C6" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="MapSearchClearBtn" Grid.Column="1" Visibility="Collapsed"
+                                    Height="40" Padding="10,0" Background="#B89D030F" Foreground="#FFFFFF" BorderThickness="0" Click="ClearRoute_Click">
+                                <TextBlock Text="&#x2715; Clear" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                            </Button>
+                        </Grid>
                     </Border>
 
                     <!-- Top-Left WP8.1 Compass Circle (True 44x44, auto-hidden when North-up) -->
@@ -199,9 +209,9 @@
                     <!-- Hidden Compatibility Container for Alt Route Chips (only shown when >1 alternative route exists) -->
                     <StackPanel x:Name="MapRoutePillsBar"
                                 Visibility="Collapsed"
-                                HorizontalAlignment="Center"
+                                HorizontalAlignment="Left"
                                 VerticalAlignment="Top"
-                                Margin="64,12,64,0">
+                                Margin="14,60,14,0">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="AltRoutesStack" Orientation="Horizontal" />
                         </ScrollViewer>
@@ -213,7 +223,7 @@
                             IsHitTestVisible="False"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Top"
-                            Margin="64,14,64,0"
+                            Margin="14,62,14,0"
                             Background="#E6000000"
                             BorderBrush="#44FFFFFF"
                             BorderThickness="1"
@@ -293,20 +303,24 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="58" />
                                 </Grid.ColumnDefinitions>
                                 <!-- Tapping bubble opens Step 3 Place Details Pivot -->
-                                <Button Grid.Column="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,4,8,4" Background="Transparent" BorderThickness="0" Click="OpenPlaceDetailsBtn_Click">
+                                <Button Grid.Column="0" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="12,4,6,4" Background="Transparent" BorderThickness="0" Click="OpenPlaceDetailsBtn_Click">
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock x:Name="CalloutTitleText" Text="Place" FontSize="17" FontWeight="Normal" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis" MaxLines="1" />
                                         <TextBlock x:Name="CalloutSubtitleText" Text="" FontSize="12" Foreground="#A6A6A6" TextTrimming="CharacterEllipsis" MaxLines="1" />
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="SavePlaceStarBtn" Grid.Column="1" Width="38" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="SavePlaceStarBtn_Click">
+                                <Button x:Name="SavePlaceStarBtn" Grid.Column="1" Width="36" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="Transparent" BorderThickness="0" Click="SavePlaceStarBtn_Click">
                                     <TextBlock x:Name="SavePlaceStarGlyph" Text="&#x2605;" FontSize="18" Foreground="#F8AA2C" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Button>
+                                <Button x:Name="CalloutClearBtn" Grid.Column="2" Width="34" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="0" Background="#22FFFFFF" BorderThickness="0" Click="ClearRoute_Click">
+                                    <TextBlock Text="&#x2715;" FontSize="15" FontWeight="Bold" Foreground="#FF8A80" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Button>
                                 <!-- v0.0.12: 1-Tap HERE Blue Navigation Arrow Tile (launches Drive+ directly!) -->
-                                <Button x:Name="CalloutGoBtn" Grid.Column="2" Width="58" Height="58" Padding="0" Background="#124191" BorderBrush="#000000" BorderThickness="2" Click="CalloutGoBtn_Click">
+                                <Button x:Name="CalloutGoBtn" Grid.Column="3" Width="58" Height="58" Padding="0" Background="#124191" BorderBrush="#000000" BorderThickness="2" Click="CalloutGoBtn_Click">
                                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                         <Canvas Width="28" Height="26" HorizontalAlignment="Center">
                                             <Polygon Points="15,2 26,11 15,20 15,14 9,14 9,24 4,24 4,9 15,9" Fill="#FFFFFF" />
