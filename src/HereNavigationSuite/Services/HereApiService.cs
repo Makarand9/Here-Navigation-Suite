@@ -198,6 +198,27 @@ namespace HereNavigationSuite.Services
             target.Add(candidate);
         }
 
+        public static string EncodePlusCode(double lat, double lon)
+        {
+            const string alpha = "23456789CFGHJMPQRVWX";
+            double la = Math.Max(-90.0, Math.Min(90.0, lat)) + 90.0;
+            double lo = ((lon + 180.0) % 360.0 + 360.0) % 360.0;
+            if (la >= 180.0) la = 179.999999;
+            double[] steps = new double[] { 20.0, 1.0, 0.05, 0.0025, 0.000125 };
+            var sb = new System.Text.StringBuilder(12);
+            for (int i = 0; i < steps.Length; i++)
+            {
+                if (i == 4) sb.Append('+');
+                int dLat = Math.Max(0, Math.Min(19, (int)Math.Floor(la / steps[i])));
+                int dLon = Math.Max(0, Math.Min(19, (int)Math.Floor(lo / steps[i])));
+                la -= dLat * steps[i];
+                lo -= dLon * steps[i];
+                sb.Append(alpha[dLat]);
+                sb.Append(alpha[dLon]);
+            }
+            return sb.ToString();
+        }
+
         private static PlaceResult TryParseOfflineCoordOrPlusCode(string q, double biasLat, double biasLon)
         {
             if (string.IsNullOrWhiteSpace(q)) return null;
@@ -337,6 +358,27 @@ namespace HereNavigationSuite.Services
                         localOnly.Add(list[li]);
                 }
                 if (localOnly.Count >= 1) list = localOnly;
+            }
+
+            // Record online results into persistent Offline Places Index & merge local cached hits (works 100% in Airplane Mode!)
+            if (list.Count > 0) OfflinePlaceCacheService.RecordPlaces(list);
+            var cachedHits = OfflinePlaceCacheService.SearchCached(q, biasLat, biasLon, 10);
+            foreach (var ch in cachedHits) MergeUniquePlace(list, ch);
+            if (list.Count == 0)
+            {
+                // 100% Offline World Catalog fallback (437 continents, countries, states, districts)
+                var worldHits = OfflineWorldCatalog.SearchAllNodes(q, 10);
+                for (int wi = 0; wi < worldHits.Count; wi++)
+                {
+                    MergeUniquePlace(list, new PlaceResult
+                    {
+                        Title = worldHits[wi].Name,
+                        Address = string.IsNullOrEmpty(worldHits[wi].PathLabel) ? worldHits[wi].Subtitle : worldHits[wi].PathLabel,
+                        Category = "Offline Region",
+                        Lat = worldHits[wi].Lat,
+                        Lon = worldHits[wi].Lon
+                    });
+                }
             }
 
             AttachDistanceAndSort(list, biasLat, biasLon, true);
@@ -1197,6 +1239,133 @@ namespace HereNavigationSuite.Services
             catch (Exception ex) { DiagLog.Warn("ROUTE", "Practical ETA step adjustment fallback: " + ex.Message); }
 
             return adjusted > 1.0 ? adjusted : rawTotal * (isMoto ? 1.08 : 1.18);
+        }
+
+        /// <summary>
+        /// Multi-Stop Waypoint Routing (A -> Stop 1 -> Stop 2 -> ... -> B) via OSRM multi-leg routing.
+        /// Falls back seamlessly to standard 2-point CalculateRoutesAsync when waypoints is empty.
+        /// </summary>
+        public static async Task<RoutePlan> CalculateMultiStopRouteAsync(
+            double fromLat, double fromLon,
+            List<PlaceResult> waypoints,
+            double toLat, double toLon,
+            string travelMode)
+        {
+            if (waypoints == null || waypoints.Count == 0)
+            {
+                var single = await CalculateRoutesAsync(fromLat, fromLon, toLat, toLon, travelMode);
+                return (single != null && single.Count > 0) ? single[0] : new RoutePlan { Success = false, ErrorMessage = "No route found." };
+            }
+
+            string mode = string.IsNullOrEmpty(travelMode) ? "car" : travelMode.ToLowerInvariant();
+            string osrmProfile = mode == "bike" ? "cycling" : (mode == "walk" ? "foot" : "driving");
+
+            var coords = new List<string>();
+            coords.Add(string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6}", fromLon, fromLat));
+            for (int i = 0; i < waypoints.Count; i++)
+            {
+                if (waypoints[i] != null)
+                    coords.Add(string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6}", waypoints[i].Lon, waypoints[i].Lat));
+            }
+            coords.Add(string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6}", toLon, toLat));
+            string coordChain = string.Join(";", coords);
+
+            string[] hosts = new string[]
+            {
+                "https://router.project-osrm.org/route/v1/" + osrmProfile + "/",
+                "https://routing.openstreetmap.de/routed-" + (mode == "bike" ? "bike" : (mode == "walk" ? "foot" : "car")) + "/route/v1/driving/"
+            };
+
+            for (int hi = 0; hi < hosts.Length; hi++)
+            {
+                try
+                {
+                    string url = hosts[hi] + coordChain + "?overview=full&geometries=geojson&steps=true";
+                    string json = await Http.GetStringAsync(url);
+                    JsonObject root;
+                    if (!JsonObject.TryParse(json, out root) || !root.ContainsKey("routes")) continue;
+                    var routesArr = root.GetNamedArray("routes");
+                    if (routesArr.Count == 0) continue;
+
+                    var rObj = routesArr.GetObjectAt(0);
+                    var plan = new RoutePlan
+                    {
+                        Success = true,
+                        Provider = "OSRM Multi-Stop",
+                        RouteLabel = "Via " + waypoints.Count + " stop" + (waypoints.Count > 1 ? "s" : ""),
+                        TotalDistanceMeters = rObj.GetNamedNumber("distance", 0),
+                        TotalDurationSeconds = rObj.GetNamedNumber("duration", 0)
+                    };
+
+                    if (rObj.ContainsKey("geometry"))
+                    {
+                        var geom = rObj.GetNamedObject("geometry");
+                        if (geom.ContainsKey("coordinates"))
+                        {
+                            var pts = geom.GetNamedArray("coordinates");
+                            for (uint pi = 0; pi < pts.Count; pi++)
+                            {
+                                var pt = pts.GetArrayAt(pi);
+                                if (pt.Count >= 2)
+                                    plan.PolylinePoints.Add(new double[] { pt.GetNumberAt(1), pt.GetNumberAt(0) });
+                            }
+                        }
+                    }
+
+                    if (rObj.ContainsKey("legs"))
+                    {
+                        var legs = rObj.GetNamedArray("legs");
+                        for (uint li = 0; li < legs.Count; li++)
+                        {
+                            var leg = legs.GetObjectAt(li);
+                            if (!leg.ContainsKey("steps")) continue;
+                            var steps = leg.GetNamedArray("steps");
+                            for (uint si = 0; si < steps.Count; si++)
+                            {
+                                var st = steps.GetObjectAt(si);
+                                string road = st.ContainsKey("name") ? st.GetNamedString("name", "") : "";
+                                double sDist = st.GetNamedNumber("distance", 0);
+                                double sDur = st.GetNamedNumber("duration", 0);
+                                string mType = "turn";
+                                string mMod = "straight";
+                                double sLat = fromLat, sLon = fromLon;
+                                if (st.ContainsKey("maneuver"))
+                                {
+                                    var mn = st.GetNamedObject("maneuver");
+                                    mType = mn.ContainsKey("type") ? mn.GetNamedString("type", "turn") : "turn";
+                                    mMod = mn.ContainsKey("modifier") ? mn.GetNamedString("modifier", "straight") : "straight";
+                                    if (mn.ContainsKey("location"))
+                                    {
+                                        var loc = mn.GetNamedArray("location");
+                                        if (loc.Count >= 2) { sLon = loc.GetNumberAt(0); sLat = loc.GetNumberAt(1); }
+                                    }
+                                }
+                                string instr = (mType == "arrive" && li < legs.Count - 1 && (int)li < waypoints.Count)
+                                    ? ("Arrive at stop " + (li + 1) + ": " + waypoints[(int)li].Title)
+                                    : (string.IsNullOrWhiteSpace(road) ? (mType + " " + mMod) : (mType + " " + mMod + " onto " + road));
+                                plan.Steps.Add(new RouteStep
+                                {
+                                    Instruction = instr,
+                                    RoadName = road,
+                                    Action = mType + "_" + mMod,
+                                    DistanceMeters = sDist,
+                                    DurationSeconds = sDur,
+                                    Lat = sLat,
+                                    Lon = sLon
+                                });
+                            }
+                        }
+                    }
+
+                    DiagLog.Info("ROUTE", "Multi-stop route built via " + waypoints.Count + " stop(s): " + Math.Round(plan.TotalDistanceMeters / 1000.0, 1) + " km");
+                    return plan;
+                }
+                catch (Exception ex)
+                {
+                    DiagLog.Warn("ROUTE", "Multi-stop host " + hi + " error: " + FormatEx(ex));
+                }
+            }
+            return new RoutePlan { Success = false, ErrorMessage = "Multi-stop route unavailable right now." };
         }
 
         public static async Task<List<RoutePlan>> CalculateRoutesAsync(double fromLat, double fromLon, double toLat, double toLon, string travelMode)

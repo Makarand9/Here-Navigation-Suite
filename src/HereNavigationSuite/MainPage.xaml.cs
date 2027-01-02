@@ -143,6 +143,7 @@ namespace HereNavigationSuite
 
                 LoadCollectionsFromSettings();
                 LoadRecentSearchesFromSettings();
+                var _loadOfflinePlaces = OfflinePlaceCacheService.EnsureLoadedAsync();
                 SyncUiFromSettings();
 
                 try { ApplicationView.GetForCurrentView().TryEnterFullScreenMode(); } catch { }
@@ -1044,6 +1045,9 @@ namespace HereNavigationSuite
                 overlayCanvas.Children.Remove(ovPool[k]);
                 ovPool.Remove(k);
             }
+
+            // Smooth Panning Prefetch: silently warm 1-ring border tiles into disk/RAM cache in background
+            PrefetchAdjacentTileRingAsync(minTx, maxTx, minTy, maxTy, z, maxTile, style, isDrive, renderSeq);
         }
 
         private async Task LoadBaseTileIntoImageAsync(Image targetImg, int z, int x, int y, string style, bool isDrive, int renderSeq)
@@ -1386,6 +1390,38 @@ namespace HereNavigationSuite
                 if (pEnd.X >= -40 && pEnd.X <= w + 40 && pEnd.Y >= -40 && pEnd.Y <= h + 40)
                 {
                     DrawCheckeredFlag(DriveRouteOverlay3D, pEnd.X, pEnd.Y);
+                }
+            }
+
+            // 4. Numbered cyan waypoint pins (Multi-Stop Routing)
+            if (_routeWaypoints != null && _routeWaypoints.Count > 0)
+            {
+                for (int wi = 0; wi < _routeWaypoints.Count; wi++)
+                {
+                    var wp = _routeWaypoints[wi];
+                    if (wp == null) continue;
+                    Point pWp = ProjectDrivePoint(LatLonToScreen(wp.Lat, wp.Lon, _driveLat, _driveLon, _driveZoom, w, h, 0.80), w, h, is3D);
+                    if (pWp.X < -30 || pWp.X > w + 30 || pWp.Y < -30 || pWp.Y > h + 30) continue;
+                    var badge = new Border
+                    {
+                        Width = 24, Height = 24,
+                        CornerRadius = new CornerRadius(12),
+                        Background = new SolidColorBrush(Color.FromArgb(0xFF, 0x00, 0x99, 0xA8)),
+                        BorderBrush = new SolidColorBrush(Colors.White),
+                        BorderThickness = new Thickness(2),
+                        Child = new TextBlock
+                        {
+                            Text = (wi + 1).ToString(CultureInfo.InvariantCulture),
+                            FontSize = 12,
+                            FontWeight = Windows.UI.Text.FontWeights.Bold,
+                            Foreground = new SolidColorBrush(Colors.White),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    };
+                    Canvas.SetLeft(badge, pWp.X - 12);
+                    Canvas.SetTop(badge, pWp.Y - 12);
+                    DriveRouteOverlay3D.Children.Add(badge);
                 }
             }
 
@@ -2506,7 +2542,23 @@ namespace HereNavigationSuite
         {
             var place = e.ClickedItem as PlaceResult;
             if (place == null) return;
+            OfflinePlaceCacheService.RecordPlace(place);
             CloseAndResetSearchOverlay();
+
+            if (_addingWaypointMode && _selectedPlace != null)
+            {
+                _addingWaypointMode = false;
+                if (_routeWaypoints.Count >= 4) _routeWaypoints.RemoveAt(0);
+                _routeWaypoints.Add(place);
+                UpdateWaypointButtonsUi();
+                ShowToastAsync("Added stop: " + place.Title + " (" + _routeWaypoints.Count + " stop" + (_routeWaypoints.Count > 1 ? "s" : "") + ")");
+                await CalculateAndPreviewRoutesAsync(_navActive);
+                return;
+            }
+
+            _addingWaypointMode = false;
+            _routeWaypoints.Clear();
+            UpdateWaypointButtonsUi();
             _selectedPlace = place;
             _mapLat = place.Lat;
             _mapLon = place.Lon;
@@ -2734,8 +2786,20 @@ namespace HereNavigationSuite
                 DriveLandStreetText.Text = "Routing to " + _selectedPlace.Title;
             }
 
-            List<RoutePlan> routes = await HereApiService.CalculateRoutesAsync(
-                fromLat, fromLon, _selectedPlace.Lat, _selectedPlace.Lon, AppSettings.TravelMode);
+            List<RoutePlan> routes;
+            if (_routeWaypoints != null && _routeWaypoints.Count > 0)
+            {
+                var multiPlan = await HereApiService.CalculateMultiStopRouteAsync(
+                    fromLat, fromLon, _routeWaypoints, _selectedPlace.Lat, _selectedPlace.Lon, AppSettings.TravelMode);
+                routes = new List<RoutePlan>();
+                if (multiPlan != null && multiPlan.Success) routes.Add(multiPlan);
+                else routes = await HereApiService.CalculateRoutesAsync(fromLat, fromLon, _selectedPlace.Lat, _selectedPlace.Lon, AppSettings.TravelMode);
+            }
+            else
+            {
+                routes = await HereApiService.CalculateRoutesAsync(
+                    fromLat, fromLon, _selectedPlace.Lat, _selectedPlace.Lon, AppSettings.TravelMode);
+            }
 
             if (routes != null && routes.Count > 0 && routes[0].Success)
             {
@@ -2749,6 +2813,7 @@ namespace HereNavigationSuite
                 BuildAlternativeRoutePills();
                 UpdateDriveHudAndTelemetry();
                 PreCacheRouteCorridorTilesAsync(_activeRoute.PolylinePoints);
+                LoadRouteHazardsInBackground(_activeRoute.PolylinePoints);
 
                 if (launchDriveImmediately)
                 {
@@ -3050,6 +3115,7 @@ namespace HereNavigationSuite
             _lastGpsFix = fix;
             if (GpxTripService.IsRecording) GpxTripService.RecordPoint(fix.Lat, fix.Lon, fix.SpeedKmh);
             CheckAutoOffRouteRerouteAsync(fix);
+            CheckApproachingRouteHazardsAsync(fix);
 
             await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
             {
@@ -7122,6 +7188,189 @@ namespace HereNavigationSuite
                 }
             });
         }
+
+        // =====================================================================
+        // MILESTONE 8 (v0.0.18): MULTI-STOP WAYPOINTS, HAZARD ALERTS, SHARE ETA & TILE PREFETCH
+        // =====================================================================
+        private readonly List<PlaceResult> _routeWaypoints = new List<PlaceResult>();
+        private bool _addingWaypointMode = false;
+        private List<RouteHazard> _routeHazards = new List<RouteHazard>();
+        private DateTime _lastPrefetchUtc = DateTime.MinValue;
+
+        private void UpdateWaypointButtonsUi()
+        {
+            if (DriveClearStopsBtn != null)
+            {
+                int cnt = _routeWaypoints.Count;
+                DriveClearStopsBtn.Visibility = cnt > 0 ? Visibility.Visible : Visibility.Collapsed;
+                DriveClearStopsBtn.Content = "clear route stops (" + cnt + ")";
+            }
+            if (DriveAddStopBtn != null)
+            {
+                DriveAddStopBtn.Content = _routeWaypoints.Count > 0
+                    ? ("+ add stop (" + _routeWaypoints.Count + "/4 added)")
+                    : "+ add stop (waypoint)";
+            }
+        }
+
+        private void DriveAddStopBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            if (_selectedPlace == null)
+            {
+                ShowToastAsync("Set a destination first, then add stops along the way.");
+                DriveOpenSearch_Click(sender, e);
+                return;
+            }
+            _addingWaypointMode = true;
+            SwitchActiveView("map");
+            OpenSearchOverlay();
+            SearchStatusText.Text = "Search or tap Fuel/Food/ATM to add as mid-trip stop:";
+        }
+
+        private async void DriveClearStopsBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            _addingWaypointMode = false;
+            _routeWaypoints.Clear();
+            UpdateWaypointButtonsUi();
+            ShowToastAsync("Cleared intermediate stops.");
+            if (_selectedPlace != null)
+            {
+                await CalculateAndPreviewRoutesAsync(_navActive);
+            }
+        }
+
+        private void DriveShareEtaBtn_Click(object sender, RoutedEventArgs e)
+        {
+            DriveOptionsDrawer.Visibility = Visibility.Collapsed;
+            double lat = _lastGpsFix != null ? _lastGpsFix.Lat : _driveLat;
+            double lon = _lastGpsFix != null ? _lastGpsFix.Lon : _driveLon;
+            string plusCode = HereApiService.EncodePlusCode(lat, lon);
+            string mapUrl = string.Format(CultureInfo.InvariantCulture, "https://www.openstreetmap.org/?mlat={0:F5}&mlon={1:F5}#map=16/{0:F5}/{1:F5}", lat, lon);
+
+            string msg;
+            if (_navActive && _selectedPlace != null && _activeRoute != null && _activeRoute.Success)
+            {
+                double remKm = _activeRoute.TotalDistanceMeters / 1000.0;
+                int remMin = Math.Max(1, (int)Math.Round(_activeRoute.TotalDurationSeconds / 60.0));
+                string etaStr = DateTime.Now.AddMinutes(remMin).ToString("h:mm tt", CultureInfo.InvariantCulture);
+                msg = string.Format(CultureInfo.InvariantCulture,
+                    "Driving to {0} — ETA {1} ({2} min, {3:F1} km). Live location: {4:F5}, {5:F5} (Plus Code {6}) {7}",
+                    _selectedPlace.Title, etaStr, remMin, remKm, lat, lon, plusCode, mapUrl);
+            }
+            else
+            {
+                msg = string.Format(CultureInfo.InvariantCulture,
+                    "My live location: {0:F5}, {1:F5} (Plus Code {2}) {3}",
+                    lat, lon, plusCode, mapUrl);
+            }
+
+            try
+            {
+                var dp = new Windows.ApplicationModel.DataTransfer.DataPackage();
+                dp.SetText(msg);
+                Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
+                ShowToastAsync("Copied Live ETA & Location to clipboard!");
+                DiagLog.Info("SHARE", "Copied live ETA/location: " + plusCode);
+            }
+            catch (Exception ex)
+            {
+                DiagLog.Warn("SHARE", "Clipboard copy failed: " + ex.Message);
+            }
+
+            try
+            {
+                var dtm = Windows.ApplicationModel.DataTransfer.DataTransferManager.GetForCurrentView();
+                Windows.Foundation.TypedEventHandler<Windows.ApplicationModel.DataTransfer.DataTransferManager, Windows.ApplicationModel.DataTransfer.DataRequestedEventArgs> handler = null;
+                handler = (s, args) =>
+                {
+                    dtm.DataRequested -= handler;
+                    args.Request.Data.Properties.Title = "HERE Navigation Suite — Live ETA & Location";
+                    args.Request.Data.SetText(msg);
+                };
+                dtm.DataRequested += handler;
+                Windows.ApplicationModel.DataTransfer.DataTransferManager.ShowShareUI();
+            }
+            catch (Exception exShare)
+            {
+                DiagLog.Warn("SHARE", "Share UI fallback (already copied to clipboard): " + exShare.Message);
+            }
+        }
+
+        private void LoadRouteHazardsInBackground(List<double[]> poly)
+        {
+            _routeHazards = new List<RouteHazard>();
+            if (!AppSettings.HazardAlertsEnabled || AppSettings.UseAppOffline || poly == null || poly.Count < 2) return;
+            var snapshot = new List<double[]>(poly);
+            var _ = Task.Run(async () =>
+            {
+                var list = await RouteHazardService.FetchHazardsAlongRouteAsync(snapshot);
+                _routeHazards = list ?? new List<RouteHazard>();
+            });
+        }
+
+        private async void CheckApproachingRouteHazardsAsync(GpsFix fix)
+        {
+            if (!AppSettings.HazardAlertsEnabled || !_navActive || fix == null || _routeHazards == null || _routeHazards.Count == 0) return;
+            int distM;
+            RouteHazard hz = RouteHazardService.CheckApproachingHazard(_routeHazards, fix.Lat, fix.Lon, out distM);
+            if (hz == null) return;
+
+            string alertMsg = hz.Label + " (" + distM + " m)";
+            DiagLog.Info("HAZARD", "Approaching: " + alertMsg);
+            await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+            {
+                if (DriveHazardAlertText != null) DriveHazardAlertText.Text = alertMsg;
+                if (DriveHazardAlertBanner != null) DriveHazardAlertBanner.Visibility = Visibility.Visible;
+                if (AppSettings.VoiceGuidanceEnabled)
+                {
+                    await VoiceTtsService.SpeakAsync(TtsPlayer, hz.Label + " in " + distM + " meters");
+                }
+                await Task.Delay(6000);
+                if (DriveHazardAlertBanner != null) DriveHazardAlertBanner.Visibility = Visibility.Collapsed;
+            });
+        }
+
+        private void PrefetchAdjacentTileRingAsync(int minTx, int maxTx, int minTy, int maxTy, int z, int maxTile, string style, bool isDrive, int renderSeq)
+        {
+            if (AppSettings.UseAppOffline || MemoryAndBatteryGuard.IsLowMemoryPressure) return;
+            if ((DateTime.UtcNow - _lastPrefetchUtc).TotalMilliseconds < 1400) return;
+            _lastPrefetchUtc = DateTime.UtcNow;
+
+            var ring = new List<int[]>();
+            for (int tx = minTx - 1; tx <= maxTx + 1; tx++)
+            {
+                if (minTy - 1 >= 0) ring.Add(new int[] { ((tx % (maxTile + 1)) + (maxTile + 1)) % (maxTile + 1), minTy - 1 });
+                if (maxTy + 1 <= maxTile) ring.Add(new int[] { ((tx % (maxTile + 1)) + (maxTile + 1)) % (maxTile + 1), maxTy + 1 });
+            }
+            for (int ty = minTy; ty <= maxTy; ty++)
+            {
+                if (ty < 0 || ty > maxTile) continue;
+                ring.Add(new int[] { (((minTx - 1) % (maxTile + 1)) + (maxTile + 1)) % (maxTile + 1), ty });
+                ring.Add(new int[] { (((maxTx + 1) % (maxTile + 1)) + (maxTile + 1)) % (maxTile + 1), ty });
+            }
+
+            var _ = Task.Run(async () =>
+            {
+                int done = 0;
+                for (int i = 0; i < ring.Count && done < 10; i++)
+                {
+                    if ((isDrive && _driveRenderSeq != renderSeq) || (!isDrive && _mapRenderSeq != renderSeq)) break;
+                    try
+                    {
+                        await TileCacheService.GetRawTileBytesAsync(z, ring[i][0], ring[i][1], style, false);
+                        done++;
+                    }
+                    catch (Exception exPf)
+                    {
+                        DiagLog.Warn("PREFETCH", "Tile warm skip: " + exPf.Message);
+                        break;
+                    }
+                }
+            });
+        }
+
 
 }
 }

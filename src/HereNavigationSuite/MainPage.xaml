@@ -1131,6 +1131,21 @@
                     </StackPanel>
                 </Border>
 
+                <!-- v0.0.18 Proactive Speed Camera / Toll Plaza / Railway Crossing Alert Pill (auto-hides after 6s) -->
+                <Border x:Name="DriveHazardAlertBanner"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="12,10,12,0"
+                        Background="#E6B80F0A"
+                        BorderBrush="#FFFFFFFF"
+                        BorderThickness="1.5"
+                        CornerRadius="4"
+                        Padding="12,6"
+                        IsHitTestVisible="False">
+                    <TextBlock x:Name="DriveHazardAlertText" Text="Speed camera ahead" Foreground="#FFFFFF" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </Border>
+
                 <!-- Right Edge 1:1 WP8.1 Sleek 32x32 Translucent Zoom Buttons (Exact Mathematical Centered Vector Bars, 0.0px Drift!) -->
                 <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Border Width="32" Height="32" Background="#AA1C2228" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,0,2">
@@ -1336,6 +1351,9 @@
                         <Button x:Name="DriveStartBtn" Content="start / resume navigation" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#38B5E6" FontSize="20" FontWeight="Light" Padding="2,7" BorderThickness="0" Click="DriveStartBtn_Click" />
                         <Button x:Name="DriveStopBtn" Content="stop navigation" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FF6B6B" FontSize="20" FontWeight="Light" Padding="2,7" BorderThickness="0" Click="DriveStopBtn_Click" />
                         <Button x:Name="DriveHudBtn" Content="windshield HUD" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFFFFF" FontSize="20" FontWeight="Light" Padding="2,7" BorderThickness="0" Click="DriveHudBtn_Click" />
+                        <Button x:Name="DriveAddStopBtn" Content="+ add stop (waypoint)" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#49D1C5" FontSize="20" FontWeight="Light" Padding="2,7" BorderThickness="0" Click="DriveAddStopBtn_Click" />
+                        <Button x:Name="DriveClearStopsBtn" Visibility="Collapsed" Content="clear route stops" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#FFD166" FontSize="18" FontWeight="Light" Padding="2,5" BorderThickness="0" Click="DriveClearStopsBtn_Click" />
+                        <Button x:Name="DriveShareEtaBtn" Content="share live ETA &amp; location" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#38B5E6" FontSize="20" FontWeight="Light" Padding="2,7" BorderThickness="0" Click="DriveShareEtaBtn_Click" />
                         <Button x:Name="DriveMyCommuteTileBtn" Content="pin / update My Commute live tile" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" Foreground="#38B5E6" FontSize="20" FontWeight="Light" Padding="2,7" BorderThickness="0" Click="DriveMyCommuteTileBtn_Click" />
 
                         <!-- Search Along Route -->
@@ -2282,7 +2300,7 @@
                     </Grid>
                     <TextBlock Text="about" FontSize="52" FontWeight="SemiLight" Foreground="#FFFFFF" Margin="0,-6,0,24" />
 
-                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.17" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
+                    <TextBlock x:Name="VersionStatusText" Text="version 0.0.18" FontSize="28" FontWeight="SemiLight" Foreground="#999999" TextWrapping="Wrap" />
                     <TextBlock Text="with map data HERE / OSM offline" FontSize="15" Foreground="#8C8C8C" Margin="0,2,0,30" />
 
                     <!-- Airy Unboxed SemiLight Links (Matching WP8.1 About Reference) -->

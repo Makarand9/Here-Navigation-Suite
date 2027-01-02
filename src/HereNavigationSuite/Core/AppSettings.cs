@@ -157,6 +157,12 @@ namespace HereNavigationSuite.Core
             set { Local.Values["SpeedLimitToleranceKmh"] = value; }
         }
 
+        public static bool HazardAlertsEnabled
+        {
+            get { return GetBool("HazardAlertsEnabled", true); }
+            set { SetBool("HazardAlertsEnabled", value); }
+        }
+
         public static bool VoiceGuidanceEnabled
         {
             get { return GetBool("VoiceGuidanceEnabled", true); }
