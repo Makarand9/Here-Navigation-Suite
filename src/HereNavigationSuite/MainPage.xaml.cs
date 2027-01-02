@@ -7074,7 +7074,7 @@ namespace HereNavigationSuite
                     {
                         if (AppSettings.VoiceGuidanceEnabled)
                         {
-                            VoiceTtsService.SpeakAsync("Recalculating route");
+                            await VoiceTtsService.SpeakAsync(TtsPlayer, "Recalculating route");
                         }
                         await CalculateAndPreviewRoutesAsync(true);
                     });
